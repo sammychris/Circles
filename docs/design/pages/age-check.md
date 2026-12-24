@@ -18,6 +18,8 @@ Circles is for adults only (your plan's open question; this spec assumes **18+**
 - The phone number is marked as under-18 until the stated 18th birthday, so retrying with a different date is blocked. Copy for a retry: "You've already told us your date of birth."
 
 ## Rules
+- Before a date is saved, "Is this right?" shows it in words with the age, and **Change the date**. After that only the team can change it (2026-12-24).
+- **I typed the wrong date** on the stop page opens Help & contact with the message begun. The team checks and corrects it; the phone's own under-18 lock then lifts for that account only.
 - Store only the date of birth (for the 18+ check) and never display it.
 - Self-declared age is not verification. Reports with the reason **Seems under 18** go to the console as high priority, and moderators can require ID or close the account.
 - Invalid dates: inline error under the fields, "Check the date".
