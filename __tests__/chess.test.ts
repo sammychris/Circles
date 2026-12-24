@@ -1,4 +1,4 @@
-import { chessGame, describe as say, targets, turnOf, type ChessGame } from '../src/games/chess/engine';
+import { TURN_SECONDS, chessGame, describe as say, targets, turnOf, type ChessGame } from '../src/games/chess/engine';
 
 const game = (sun: string[], sky: string[]): ChessGame => ({ ...chessGame.setup([...sun, ...sky], sun[0], () => 0.5), teams: { sun, sky } });
 
@@ -57,5 +57,33 @@ describe('swapping places through a set', () => {
     const next = chessGame.apply(g, { type: 'suggest', from: 'e2', to: 'e4' }, skyPlayer, 0)!;
     expect(next.last).toBe('Team Sky played Pawn to e4');
     expect(turnOf(next.fen, next.white)).toBe('sun');
+  });
+
+  it('plays a move when a team suggests nothing for two minutes, and never while a suggestion is up', () => {
+    const g = { ...game(['a', 'b'], ['c']), turnAt: 1000 };
+    expect(chessGame.tick!(g, 1000 + TURN_SECONDS * 1000 - 1, [])).toBeNull();
+    const next = chessGame.tick!(g, 1000 + TURN_SECONDS * 1000, [])!;
+    expect(turnOf(next.fen)).toBe('sky');
+    expect(next.last).toContain("Time's up");
+    expect(next.turnAt).toBe(1000 + TURN_SECONDS * 1000);
+    const talking = chessGame.apply(g, { type: 'suggest', from: 'e2', to: 'e4' }, 'a', 119_000)!;
+    expect(chessGame.tick!(talking, 1000 + TURN_SECONDS * 1000, [])).toBeNull();
+  });
+
+  it('gives latecomers a seat, and moves its clocks to another phone', () => {
+    const g = game(['a', 'b'], ['c']);
+    expect(chessGame.join!(g, 'd')!.teams.sky).toEqual(['c', 'd']);
+    const s = chessGame.apply({ ...g, turnAt: 500 }, { type: 'suggest', from: 'e2', to: 'e4' }, 'a', 1000)!;
+    const moved = chessGame.shift!(s, 200);
+    expect([moved.turnAt, moved.pending!.at]).toEqual([700, 1200]);
+  });
+
+  it('someone leaving takes their agreement with them, and an empty team gets someone from the other', () => {
+    const start = { ...chessGame.setup(['a', 'b', 'c'], 'a', () => 0.5), teams: { sun: ['a', 'b'], sky: ['c'] } };
+    const asked = chessGame.apply(start, { type: 'suggest', from: 'e2', to: 'e4' }, 'a', 0)!;
+    const after = chessGame.leave!(asked, 'c');
+    expect(after.winner).toBeNull();
+    expect(after.teams).toEqual({ sun: ['a'], sky: ['b'] });
+    expect(after.pending!.agrees).toEqual(['a']);
   });
 });

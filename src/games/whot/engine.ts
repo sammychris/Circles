@@ -185,6 +185,7 @@ export const whot: TableGame<WhotGame> = {
     // Too long: they go to market, and the game moves on.
     return whot.apply(g, { type: 'market' }, g.players[g.turn], now);
   },
+  shift: (g, ms) => ({ ...g, turnAt: g.turnAt + ms }),
   leave(g, person) {
     if (!g.players.includes(person)) return g;
     const players = g.players.filter((p) => p !== person);

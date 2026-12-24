@@ -1,4 +1,6 @@
-import { AGREE_SECONDS } from '../chess/engine';
+import { AGREE_SECONDS, TURN_SECONDS as CHESS_TURN_SECONDS } from '../chess/engine';
+import { TURN_SECONDS as DRAUGHTS_TURN_SECONDS } from '../draughts/engine';
+import { TURN_SECONDS as LUDO_TURN_SECONDS } from '../ludo/sync';
 import { DAY_SECONDS } from '../mafia/engine';
 import { SPEAK_SECONDS, ROUNDS_PER_GAME } from '../impostor/logic';
 import { TURN_SECONDS } from '../whot/engine';
@@ -22,7 +24,7 @@ export const HOW_TO_PLAY: Record<GameKind, string[]> = {
     'Roll a 6 to bring a token out of base.',
     'Move a token by the number on the dice. A 6 gives you another roll.',
     "Land on the other team's token to send it back to base. Start squares and stars are safe.",
-    'Get all four tokens home to win.',
+    `Get all four tokens home to win. After ${LUDO_TURN_SECONDS} seconds, a turn is played for you.`,
   ],
   draughts: [
     'Two teams. Talk it over, then anyone on your team moves.',
@@ -30,12 +32,13 @@ export const HOW_TO_PLAY: Record<GameKind, string[]> = {
     "Jump over the other team's piece to take it. If you can take, you must, and keep jumping if you can.",
     'Reach the far side to get a king, which moves forwards and backwards.',
     'Take all their pieces, or leave them with no move, to win.',
+    `After ${DRAUGHTS_TURN_SECONDS} seconds, a move is played for your team.`,
   ],
   chess: [
     'Two teams play one game of chess.',
     'Anyone on your team taps a piece and a square to suggest a move.',
     `Teammates tap Agree. The move is played when enough of the team agrees, or after ${AGREE_SECONDS} seconds.`,
-    'A new suggestion takes the place of the old one.',
+    `A new suggestion takes the place of the old one. With no suggestion for ${CHESS_TURN_SECONDS / 60} minutes, a move is played for your team.`,
     'Checkmate wins.',
   ],
   whot: [
@@ -49,7 +52,7 @@ export const HOW_TO_PLAY: Record<GameKind, string[]> = {
     'A narrator reads out what happens. Everyone else gets a secret role.',
     'At night, mics pause. The Mafia picks someone to take out, the Doctor saves someone, and the Detective checks someone.',
     `By day, talk it over and vote. You have ${Math.round((DAY_SECONDS / 60) * 2) / 2} minutes.`,
-    'Being out only means out of the game. You stay in the room and can still talk.',
+    'Being out only means out of the game. You stay in the room and listen, so nobody finds out what you know.',
     'The town wins when the Mafia are all out. The Mafia win when there are as many of them as everyone else.',
   ],
   impostor: [

@@ -142,4 +142,46 @@ describe('moving and capturing', () => {
     expect(s.winner).toBe('sun');
     expect(s.teams.sky).toEqual([]);
   });
+
+  it('with two or more people left, one moves over and the game goes on', () => {
+    let s = { ...newGame(['a', 'b', 'c'], 'a', fixed), teams: { sun: ['a', 'b'], sky: ['c'] } };
+    s = run(s, { type: 'leave', by: 'c' });
+    expect(s.winner).toBeNull();
+    expect(s.teams).toEqual({ sun: ['a'], sky: ['b'] });
+    expect(s.last).toContain('moved over');
+  });
+});
+
+describe('time, and people who come late', () => {
+  it('plays a turn that took too long: the roll, then the move', () => {
+    let s = run(game(), { type: 'auto', by: 'x', value: 3 });
+    expect(s.turn).toBe('sky');
+    expect(s.last).toContain("Time's up");
+    s = run(game(), { type: 'auto', by: 'x', value: 6 });
+    expect([s.turn, s.dice, s.auto]).toEqual(['sun', 6, true]);
+    s = run(s, { type: 'auto', by: 'x', value: 1 });
+    expect(s.tokens.sun[0]).toBe(0);
+  });
+
+  it('gives the turn back to a team that wakes up', () => {
+    let s = run(game(), { type: 'auto', by: 'x', value: 6 });
+    s = run(s, { type: 'move', by: 'a', token: 2 });
+    expect(s.tokens.sun[2]).toBe(0);
+    expect(s.auto).toBeUndefined();
+    const again = run(game(), { type: 'auto', by: 'x', value: 6 });
+    expect(run(again, { type: 'move', by: 'c', token: 2 })).toBe(again);
+  });
+
+  it('an old "too long" message changes nothing', () => {
+    const s = run(game(), { type: 'roll', by: 'a', value: 6 });
+    expect(apply(s, { type: 'auto', by: 'x', value: 2, seq: 0 })).toBe(s);
+  });
+
+  it('seats a latecomer on the smaller team without shifting the move numbers', () => {
+    let s = apply(newGame(['a', 'b', 'c'], 'a', fixed), { type: 'join', by: 'd', seq: 9 });
+    expect([s.teams.sun.length, s.teams.sky.length, s.seq]).toEqual([2, 2, 0]);
+    expect(apply(s, { type: 'join', by: 'd', seq: 0 })).toBe(s);
+    s = apply(apply(s, { type: 'join', by: 'e', seq: 0 }), { type: 'join', by: 'f', seq: 0 });
+    expect(apply(s, { type: 'join', by: 'g', seq: 0 })).toBe(s);
+  });
 });

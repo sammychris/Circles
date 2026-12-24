@@ -10,10 +10,12 @@ import { border, fonts, gameMode, radius, size, space, teamColors, useColors } f
 import type { Person } from '../../voice/useVoiceRoom';
 import { GameStage } from '../mode/GameMode';
 import { DragBoard, SlideIn, Vanish, gridSpot, useGridMove, useTurnCue, useWinCue } from '../mode/motion';
+import { useTurnClock, useTurnSince } from '../mode/useTurnClock';
 import { GameOver } from '../shared/GameOver';
+import { WatchingTeams } from '../shared/WatchingTeams';
 import { scoreLine, setWinnerLine, type SetScore } from '../score';
-import { SIDE_NAME, sideOf } from '../tableGame';
-import { AGREE_SECONDS, chessGame, colourOf, targets, teamOfPiece, turnOf, type ChessGame, type ChessMove } from './engine';
+import { SIDE_NAME, sideOf, type JoinMove } from '../tableGame';
+import { AGREE_SECONDS, TURN_SECONDS, chessGame, colourOf, targets, teamOfPiece, turnOf, type ChessGame, type ChessMove } from './engine';
 
 // Never colour alone: Team Sun's pieces are outlined chess symbols, Team Sky's solid ones, whichever team
 // has the first move, and the label says which. The "text style" marker stops phones drawing them as emoji.
@@ -45,7 +47,7 @@ type Props = {
   people: Person[];
   starter: boolean;
   pending: boolean;
-  onMove: (move: ChessMove, guess: (g: unknown) => { g: unknown } | null) => void;
+  onMove: (move: ChessMove | JoinMove, guess?: (g: unknown) => { g: unknown } | null) => void;
   onPlayAgain: () => void;
   onBackToTalking: () => void;
   // The score for this sitting, and a fresh start (new teams, or the score from zero).
@@ -130,6 +132,8 @@ export function ChessBody({
     }
   };
 
+  // Before anyone suggests a move. After that, the suggestion has its own countdown.
+  const turnClock = useTurnClock(useTurnSince(g.turnAt, g.sentAt), TURN_SECONDS);
   const turnText = g.winner ? g.last : `${inCheck ? 'Check. ' : ''}${myTurn ? "Your team's turn" : `${SIDE_NAME[side]} is playing`}`;
 
   return (
@@ -137,7 +141,7 @@ export function ChessBody({
       kind="chess"
       gameKey={gameKey}
       score={score ? scoreLine(score, (k: string) => (k === 'sun' ? 'Sun' : 'Sky')) : null}
-      turn={{ text: turnText, Icon: g.winner ? undefined : TEAM_ICON[side], iconColor: teamColors[side].fg, mine: myTurn }}
+      turn={{ text: turnText, clock: g.winner || pending ? undefined : turnClock, Icon: g.winner ? undefined : TEAM_ICON[side], iconColor: teamColors[side].fg, mine: myTurn }}
       faces={(id) => ({ team: sideOf(g.teams, id) })}
       won={!!g.winner}
       board={({ size: boardSide }) => {
@@ -327,13 +331,15 @@ export function ChessBody({
             <Text variant="bodyStrong" numberOfLines={1}>
               {g.last}
             </Text>
-            <Text variant="meta" color="textSoft">
-              {!mySide
-                ? "You're watching this game. You can still talk."
-                : myTurn
+            {mySide ? (
+              <Text variant="meta" color="textSoft">
+                {myTurn
                   ? 'Talk it over, then tap a piece and where it goes to suggest a move.'
                   : 'Talk it over with your team while you wait.'}
-            </Text>
+              </Text>
+            ) : (
+              <WatchingTeams full={g.teams.sun.length + g.teams.sky.length >= chessGame.max} onJoin={() => onMove({ type: 'join' })} />
+            )}
           </View>
         )
       }
