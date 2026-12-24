@@ -7,7 +7,8 @@ import { YOUTH_HELPLINE } from '../content/helplines';
 import { radius, size, space, useColors } from '../theme';
 
 // Shown to anyone under 18 who tries to join a room (rooms are 18+). Kind, never blaming, with somewhere to turn.
-export function UnderAgeScreen({ onClose }: { onClose: () => void }) {
+// A wrong date is put right by the team, never by the person themselves.
+export function UnderAgeScreen({ onClose, onWrongDate }: { onClose: () => void; onWrongDate: () => void }) {
   const colors = useColors();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -41,8 +42,9 @@ export function UnderAgeScreen({ onClose }: { onClose: () => void }) {
           </View>
         ) : null}
       </View>
-      <View style={{ paddingHorizontal: space.gutter, paddingBottom: space[4] }}>
+      <View style={{ paddingHorizontal: space.gutter, paddingBottom: space[4], gap: space[3] }}>
         <Button label="Back to Home" variant="primary" onPress={onClose} />
+        <Button label="I typed the wrong date" variant="quiet" onPress={onWrongDate} />
       </View>
     </SafeAreaView>
   );

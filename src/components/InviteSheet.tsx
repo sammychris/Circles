@@ -97,7 +97,7 @@ export function InviteSheet({ visible, target, title, onClose, onSent, onShareLi
           {'Nobody yet. After a room, save the people you clicked with. If they save you too, you can invite them.'}
         </Text>
       ) : (
-        <ScrollView style={{ maxHeight: size.sheetList }}>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }}>
           {people.map((p) => {
             const on = chosen.includes(p.id);
             return (

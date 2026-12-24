@@ -271,12 +271,14 @@ const FAQ: { q: string; a: string }[] = [
   { q: 'Why is my mic off when I join?', a: 'Every room starts with your mic off. Rooms go live once enough people are in (3 in support rooms); then tap the mic to talk.' },
   { q: 'How do friends work?', a: 'After a room, save people you clicked with. If they save you back, you are friends. Only the two of you ever see it.' },
   { q: 'Someone was unkind. What do I do?', a: 'Tap their seat, then Block or Report. You can also leave the room at any time. The team reads every report.' },
+  { q: 'My birth date is wrong.', a: 'Write to the team below with the right date. They check it and put it right for you.' },
   { q: 'I forgot my password.', a: 'If you added an email, tap Forgot your password on the log in page. Add an email in Me so this works for you; without one, the team can’t check it’s your account.' },
 ];
 
-export function HelpContactScreen({ onBack }: { onBack: () => void }) {
+// `draft`: a message already begun, when another page sent them here.
+export function HelpContactScreen({ onBack, backLabel = 'Back to Me', draft = '' }: { onBack: () => void; backLabel?: string; draft?: string }) {
   const [kind, setKind] = useState<'problem' | 'question' | 'idea'>('problem');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -301,7 +303,7 @@ export function HelpContactScreen({ onBack }: { onBack: () => void }) {
       title="Help & contact"
       line="Questions about the app. If you or someone else is in danger, use Get help now."
       onBack={onBack}
-      backLabel="Back to Me"
+      backLabel={backLabel}
       footer={toast ? <Toast message={toast} onDone={() => setToast(null)} /> : undefined}
     >
       <View style={{ gap: space[4] }}>

@@ -20,7 +20,7 @@ import { AgeScreen } from './src/screens/AgeScreen';
 import { ConfigMissingScreen } from './src/screens/ConfigMissingScreen';
 import { NicknameScreen, PickLookScreen } from './src/screens/NicknameScreen';
 import { afterSignUp } from './src/screens/SignUpScreen';
-import { rememberUnderAge, underAgeUntil } from './src/lib/underAge';
+import { clearUnderAge, rememberUnderAge, underAgeUntil } from './src/lib/underAge';
 import { RoomScreen } from './src/screens/RoomScreen';
 import { BlockedScreen, EditProfileScreen, HelpContactScreen, ManageAccountScreen, NotificationsScreen } from './src/screens/MePages';
 import { ActivityScreen } from './src/screens/ActivityScreen';
@@ -42,7 +42,7 @@ import { forgetPush, registerPush } from './src/lib/push';
 import { LearnSubjectScreen } from './src/screens/home/LearnSubjectScreen';
 import { TalkDoorScreen } from './src/screens/home/TalkDoorScreen';
 import { myBan, type Ban } from './src/lib/safety';
-import { deleteMyAccount, type RoomRequest } from './src/rooms/api';
+import { deleteMyAccount, type RoomInfo, type RoomRequest } from './src/rooms/api';
 import { LegalModal } from './src/components/LegalModal';
 import { PRIVACY, TERMS } from './src/content/legal';
 import { parseLink, type LinkTarget } from './src/lib/links';
@@ -51,7 +51,8 @@ import { SignInFlow } from './src/screens/SignInFlow';
 import { TabBar, TabsProvider, type Tab } from './src/navigation/TabBar';
 import { ExploreScreen } from './src/screens/tabs/ExploreScreen';
 import { GroupsScreen } from './src/screens/tabs/GroupsScreen';
-import { forgetVisits, rememberVisit } from './src/lib/roomHistory';
+import { askFirst } from './src/lib/ask';
+import { forgetHere, forgetVisits, hereAfterRefresh, rememberHere, rememberVisit } from './src/lib/roomHistory';
 import { forgetInvitationsSeen, hasNewInvitations, myInvitations } from './src/rooms/invitations';
 import { UnderAgeScreen } from './src/screens/UnderAgeScreen';
 import { space, useColors } from './src/theme';
@@ -78,20 +79,6 @@ function signOut() {
       await clearReminders(data.session?.user.id ?? null);
     })
     .finally(() => void supabase.auth.signOut());
-}
-
-// Asks before doing something; Alert does nothing in a browser, so the web uses the browser's own box.
-function askFirst(title: string, body: string, ok: string, onOk: () => void, cancel = 'Cancel') {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}
-
-${body}`)) onOk();
-    return;
-  }
-  Alert.alert(title, body, [
-    { text: cancel, style: 'cancel' },
-    { text: ok, style: 'destructive', onPress: onOk },
-  ]);
 }
 
 // A plain message with one button.
@@ -146,7 +133,8 @@ type Screen =
   | { name: 'editProfile' }
   | { name: 'notifications' }
   | { name: 'blocked' }
-  | { name: 'helpContact' }
+  // From Me, or from the under-18 page with a message begun.
+  | { name: 'helpContact'; draft?: string }
   | { name: 'manageAccount' }
   | { name: 'activity' }
   | { name: 'age'; then: RoomRequest | 'hostApply' }
@@ -198,6 +186,17 @@ function SignedIn({
   const [active, setActive] = useState<{ request: RoomRequest; visit: number } | null>(null);
   const [roomShown, setRoomShown] = useState(false);
   const [canMinimise, setCanMinimise] = useState(false);
+  // The room you're in is remembered the moment you're in it, not only when you leave, so a refresh or a
+  // closed app never loses it (on this phone only, never support rooms).
+  const [hereId, setHereId] = useState<string | null>(null);
+  const onHere = useCallback(
+    (room: RoomInfo) => {
+      setHereId(room.id);
+      rememberHere(session.user.id, room);
+      void rememberVisit(session.user.id, room);
+    },
+    [session.user.id],
+  );
   const insets = useSafeAreaInsets();
   // The age is asked inside the app, before the first room (Sammy, 2026-10-12): rooms are live voice
   // with strangers, so 18+ (CLAUDE.md, Never list). The room server checks it too.
@@ -205,9 +204,6 @@ function SignedIn({
   dobRef.current = state.status === 'ready' ? state.profile.dateOfBirth ?? null : null;
   // Under 18 answered on this phone before (any account): rooms stay closed until their 18th birthday.
   const underAgeRef = useRef(0);
-  useEffect(() => {
-    void underAgeUntil().then((until) => (underAgeRef.current = until));
-  }, []);
   // Straight in: a link, a reminder, or a room moving you on ("Move me to another room").
   const goToRoom = useCallback((request: RoomRequest) => {
     const dob = dobRef.current;
@@ -220,6 +216,11 @@ function SignedIn({
   // Answered the age question: on into the room, or the kind "rooms are for adults" page.
   const dobNow = state.status === 'ready' ? state.profile.dateOfBirth : null;
   useEffect(() => {
+    void (dobNow && isAdult(new Date(dobNow)) ? clearUnderAge(session.user.id) : Promise.resolve())
+      .then(underAgeUntil)
+      .then((until) => (underAgeRef.current = until));
+  }, [dobNow, session.user.id]);
+  useEffect(() => {
     if (screen.name !== 'age' || !dobNow) return;
     if (isAdult(new Date(dobNow))) {
       const then = screen.then;
@@ -230,10 +231,10 @@ function SignedIn({
       setScreen({ name: 'home' });
       goToRoom(then);
     } else {
-      void rememberUnderAge(dobNow).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
+      void rememberUnderAge(dobNow, session.user.id).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
       setScreen({ name: 'under18' });
     }
-  }, [screen, dobNow, goToRoom]);
+  }, [screen, dobNow, goToRoom, session.user.id]);
   // From a page while minimised in a room: joining another leaves this one, so ask first.
   const activeNow = useRef(active);
   activeNow.current = active;
@@ -294,6 +295,14 @@ function SignedIn({
     goToRoom(pendingRequest);
     onPendingUsed();
   }, [ready, busy, pendingRequest, onPendingUsed, goToRoom]);
+  // Web: refreshed while in a room. You land back in it, mic off as always.
+  const refreshChecked = useRef(false);
+  useEffect(() => {
+    if (!ready || refreshChecked.current) return;
+    refreshChecked.current = true;
+    const here = pendingRequest || busy ? null : hereAfterRefresh(session.user.id);
+    if (here) goToRoom({ kind: 'join', roomId: here.roomId, ...(here.door === 'learn' ? {} : { door: here.door }) });
+  }, [ready, busy, pendingRequest, session.user.id, goToRoom]);
   // Once ready: this phone's address for invitation alerts, if notifications are already allowed.
   useEffect(() => {
     if (!ready) return;
@@ -328,8 +337,9 @@ function SignedIn({
   }, [ready, busy, reminderRequest, goToRoom]);
 
   // Android back button: back to Home from any page. In a room it minimises, so voice isn't lost by accident.
+  const goBack = useRef<() => boolean>(() => false);
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    goBack.current = () => {
       // In a room: minimise while connected; on its other screens (ended, no host…) do nothing, as before.
       if (roomShown && active) {
         if (canMinimise) setRoomShown(false);
@@ -347,9 +357,29 @@ function SignedIn({
       else if (screen.name === 'hostApply') setScreen(screen.from === 'support' ? { name: 'door', door: 'support' } : { name: 'hosting' });
       else setScreen({ name: 'home' });
       return true;
-    });
-    return () => sub.remove();
+    };
   }, [screen, roomShown, active, canMinimise]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => goBack.current());
+    return () => sub.remove();
+  }, []);
+  // The browser's Back button does the same while you're in a room, instead of leaving Circles and
+  // dropping the call.
+  const inARoom = !!active;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !inARoom) return;
+    const stay = () => window.history.pushState({ circles: 'room' }, '');
+    const onBack = () => {
+      stay();
+      goBack.current();
+    };
+    stay();
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+      if ((window.history.state as { circles?: string } | null)?.circles === 'room') window.history.back();
+    };
+  }, [inARoom]);
 
   if (state.status === 'loading') return <Centered />;
   if (state.status === 'error') {
@@ -409,10 +439,13 @@ function SignedIn({
               onMinimise={() => setRoomShown(false)}
               onExpand={() => setRoomShown(true)}
               onCanMinimise={setCanMinimise}
+              onHere={onHere}
               onLeft={(summary) => {
                 const request = active.request;
                 setActive(null);
                 setRoomShown(false);
+                setHereId(null);
+                forgetHere();
                 // For Home's "Go back in" and "For you", kept on this phone (never support rooms).
                 if (summary) void rememberVisit(me.id, summary.room);
                 if (summary) setScreen({ name: 'after', summary, oneOnOneId: request.kind === 'join' ? request.oneOnOneId : undefined });
@@ -470,7 +503,7 @@ function SignedIn({
       case 'blocked':
         return <BlockedScreen me={me} onBack={() => setScreen({ name: 'me' })} />;
       case 'helpContact':
-        return <HelpContactScreen onBack={() => setScreen({ name: 'me' })} />;
+        return screen.draft ? <HelpContactScreen draft={screen.draft} backLabel="Back to Home" onBack={home} /> : <HelpContactScreen onBack={() => setScreen({ name: 'me' })} />;
       case 'hosting':
         return (
           <HostToolsScreen
@@ -500,7 +533,7 @@ function SignedIn({
         // Stay signed in after an answer, so the same phone can't just try another date.
         return <AgeScreen onSaved={() => void reload()} onBack={home} />;
       case 'under18':
-        return <UnderAgeScreen onClose={home} />;
+        return <UnderAgeScreen onClose={home} onWrongDate={() => setScreen({ name: 'helpContact', draft: 'My birth date is wrong. I was born on ' })} />;
       case 'look':
         return <PickLookScreen me={me} onDone={home} />;
       case 'activity':
@@ -573,7 +606,7 @@ function SignedIn({
           );
         }
         if (screen.door === 'support') {
-          return <SupportDoorScreen onBack={home} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
+          return <SupportDoorScreen me={me} onBack={home} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
         }
         if (screen.door === 'play') {
           return <PlayDoorScreen onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;
@@ -630,6 +663,7 @@ function SignedIn({
               onOpen={(door) => setScreen(door === 'people' ? { name: 'groups', show: 'friends' } : { name: 'door', door })}
               onEnter={enter}
               onExplore={() => setScreen({ name: 'explore' })}
+              hereId={hereId}
               onActivity={() => setScreen({ name: 'activity' })}
             />
           </>

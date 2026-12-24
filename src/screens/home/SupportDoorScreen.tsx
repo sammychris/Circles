@@ -7,7 +7,10 @@ import { DoorLayout } from '../../components/DoorLayout';
 import { Glow } from '../../components/Glow';
 import { HelpModal } from '../../components/HelpModal';
 import { ShowSome } from '../../components/ShowSome';
+import { BlockSheet } from '../../components/BlockSheet';
 import { ReportSheet } from '../../components/ReportSheet';
+import type { Blocked } from '../../lib/safety';
+import { unsavePerson } from '../../lib/people';
 import { HostCardSheet, RequestSheet } from '../../components/support/HostCardSheet';
 import { Text } from '../../components/Text';
 import { Toast } from '../../components/Toast';
@@ -28,7 +31,7 @@ import {
 } from '../../support/api';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
 
-type Props = { onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void };
+type Props = { me: { id: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void };
 
 // A one-on-one request waiting for its host's answer, kept on this phone so leaving the page doesn't lose it.
 const WAITING_KEY = 'circles.oneOnOne';
@@ -36,7 +39,7 @@ const WAITING_KEY = 'circles.oneOnOne';
 // "Someone to talk to" (support-section-spec.md; CIRCLES_INTENT.md › Support). Two ways in: free support
 // rooms with a host (3 people before anyone talks), and optional one-on-one with a trusted host or a
 // professional. Nobody, not even friends, ever sees that someone is here.
-export function SupportDoorScreen({ onBack, onEnter, onBecomeHost }: Props) {
+export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) {
   const colors = useColors();
   const [status, setStatus] = useState<{ hostInRoom: boolean; iAmHost: boolean } | null>(null);
   const [rooms, setRooms] = useState<SupportRoom[] | null>(null);
@@ -52,6 +55,7 @@ export function SupportDoorScreen({ onBack, onEnter, onBecomeHost }: Props) {
   const [waiting, setWaiting] = useState<MyRequest | null>(null);
   const [notified, setNotified] = useState(false);
   const [reporting, setReporting] = useState<{ id: string; nickname: string } | null>(null);
+  const [toBlock, setToBlock] = useState<Blocked | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -385,10 +389,22 @@ export function SupportDoorScreen({ onBack, onEnter, onBecomeHost }: Props) {
         people={reporting ? [reporting] : []}
         startWith={reporting}
         onClose={() => setReporting(null)}
-        onAlsoBlock={() => {}}
+        onAlsoBlock={(p) => setTimeout(() => setToBlock(p), motion.slow)}
         onSeeHelp={() => {
           setReporting(null);
           setTimeout(() => setHelpOpen(true), motion.slow);
+        }}
+      />
+      <BlockSheet
+        me={me.id}
+        person={toBlock}
+        onClose={() => setToBlock(null)}
+        onBlocked={(p) => {
+          setToBlock(null);
+          void unsavePerson(me.id, p.id).catch(() => {});
+          setToast(`${p.nickname} is blocked. Undo in Me, Blocked people.`);
+          // They, and any room they're in, leave this page straight away.
+          void load();
         }}
       />
       <RequestSheet card={asking} busy={busy} onClose={() => setAsking(null)} onConfirm={(c) => void ask(c)} />

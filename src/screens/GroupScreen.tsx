@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { CalendarClock, Lock, Users } from 'lucide-react-native';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -9,6 +9,7 @@ import { InviteSheet } from '../components/InviteSheet';
 import { LoadError, SkeletonRows } from '../components/Scheduled';
 import { Text } from '../components/Text';
 import { Toast } from '../components/Toast';
+import { askFirst } from '../lib/ask';
 import { allowReminders, reminderNote, syncReminders } from '../lib/reminders';
 import { dayAndTime, inWords, weeklyWords } from '../lib/when';
 import type { RoomRequest } from '../rooms/api';
@@ -207,10 +208,13 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
           variant="quiet"
           disabled={busy}
           onPress={() =>
-            Alert.alert('End this group?', "Its meetings stop and it leaves Rooms. This can't be undone.", [
-              { text: 'Keep it', style: 'cancel' },
-              { text: 'End it', style: 'destructive', onPress: () => void act(() => endGroup(group.id), 'The group has ended.') },
-            ])
+            askFirst(
+              'End this group?',
+              "Its meetings stop and it leaves Rooms. This can't be undone.",
+              'End it',
+              () => void act(() => endGroup(group.id), 'The group has ended.'),
+              'Keep it',
+            )
           }
         />
       ) : group.regular ? (

@@ -35,6 +35,21 @@ export function isAdult(dob: Date, today = new Date()): boolean {
   return dob.getTime() <= cutoff.getTime();
 }
 
+// How old someone is today.
+export function ageOn(dob: Date, today = new Date()): number {
+  const years = today.getUTCFullYear() - dob.getUTCFullYear();
+  const hadBirthday =
+    today.getUTCMonth() > dob.getUTCMonth() || (today.getUTCMonth() === dob.getUTCMonth() && today.getUTCDate() >= dob.getUTCDate());
+  return hadBirthday ? years : years - 1;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// "5 March 1992"
+export function dateInWords(dob: Date): string {
+  return `${dob.getUTCDate()} ${MONTHS[dob.getUTCMonth()]} ${dob.getUTCFullYear()}`;
+}
+
 // "2026-10-08" style, as the database wants it.
 export function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);

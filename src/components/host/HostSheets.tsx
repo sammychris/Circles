@@ -40,7 +40,7 @@ export function HandsSheet({
           No hands up.
         </Text>
       ) : (
-        <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[3] }}>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[3] }}>
           {hands.map((p) => (
             <View key={p.id} style={{ gap: space[2] }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>

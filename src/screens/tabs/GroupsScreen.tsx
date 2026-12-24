@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
+import { AppState, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Bell, Lock, Plus } from 'lucide-react-native';
 import { Avatar } from '../../components/Avatar';
@@ -19,6 +19,7 @@ import { useScreenEdges, useTabScroll } from '../../navigation/TabBar';
 import type { InviteTarget, RoomRequest } from '../../rooms/api';
 import { dismissInvitation, markInvitationsSeen, myInvitations, type Invitation } from '../../rooms/invitations';
 import { canGoIn, cancelScheduled, setReminder, type Group, type ScheduledRoom } from '../../rooms/schedule';
+import { askFirst } from '../../lib/ask';
 import { allowReminders, reminderNote } from '../../lib/reminders';
 import { alertsAllowed, turnOnAlerts } from '../../lib/push';
 import { useSchedule } from '../../rooms/useSchedule';
@@ -79,20 +80,19 @@ export function GroupsScreen({
   const made = (schedule.rooms ?? []).filter((r) => r.mine && !r.groupId && r.startsAt.getTime() > now);
   const reminders = (schedule.rooms ?? []).filter((r) => r.reminded && !r.regular && !r.mine && r.startsAt.getTime() > now);
   const cancel = (room: ScheduledRoom) =>
-    Alert.alert(`Cancel ${room.title}?`, 'It leaves Rooms, and nobody gets a reminder for it.', [
-      { text: 'Keep it', style: 'cancel' },
-      {
-        text: 'Cancel it',
-        style: 'destructive',
-        onPress: () =>
-          void cancelScheduled(room.id)
-            .then(() => {
-              setToast(`${room.title} is cancelled.`);
-              return schedule.load();
-            })
-            .catch(() => setToast("That didn't work. Check that you're online.")),
-      },
-    ]);
+    askFirst(
+      `Cancel ${room.title}?`,
+      'It leaves Rooms, and nobody gets a reminder for it.',
+      'Cancel it',
+      () =>
+        void cancelScheduled(room.id)
+          .then(() => {
+            setToast(`${room.title} is cancelled.`);
+            return schedule.load();
+          })
+          .catch(() => setToast("That didn't work. Check that you're online.")),
+      'Keep it',
+    );
   const [invites, setInvites] = useState<Invitation[]>([]);
   // Alerts when your people invite you: offered once there's someone who could.
   const [alertsOn, setAlertsOn] = useState(true);

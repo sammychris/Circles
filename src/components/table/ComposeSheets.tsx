@@ -277,7 +277,7 @@ export function QuizSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose}>
-      <ScrollView style={{ maxHeight: size.sheetList * 1.6 }} contentContainerStyle={{ gap: space[4] }} keyboardShouldPersistTaps="handled">
+      <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList * 1.6 }} contentContainerStyle={{ gap: space[4] }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: space[2] }}>
           <Text variant="title" accessibilityRole="header">
             Quiz

@@ -88,7 +88,7 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
       {stage === 'who' ? (
         <>
           <Text variant="title">Who do you want to report?</Text>
-          <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }}>
+          <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }}>
             {people.map((p) => (
               <RadioRow
                 key={p.id}
@@ -131,7 +131,7 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
             </View>
           ) : null}
           <Text variant="title">{target === 'room' ? 'What about this room?' : `What happened with ${targetName}?`}</Text>
-          <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }} keyboardShouldPersistTaps="handled">
+          <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }} keyboardShouldPersistTaps="handled">
             {target !== 'room'
               ? REPORT_REASONS.map((r) => (
                   <RadioRow key={r.id} title={r.title} line={r.line} selected={reason === r.id} onPress={() => setReason(r.id)} />

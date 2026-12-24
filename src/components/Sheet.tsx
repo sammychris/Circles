@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { radius, sheetHandle, space, useColors } from '../theme';
+import { radius, sheetHandle, size, space, useColors } from '../theme';
 
 type Props = {
   visible: boolean;
@@ -37,10 +37,11 @@ export function Sheet({ visible, onClose, children, dismissable = true }: Props)
             backgroundColor: colors.surface,
             borderTopLeftRadius: radius.sheet,
             borderTopRightRadius: radius.sheet,
-            paddingHorizontal: space.gutter,
+            // Never past the top of the screen: a strip of what's behind always shows (tap it to close),
+            // and anything longer scrolls.
+            flexShrink: 1,
+            marginTop: insets.top + size.minTarget,
             paddingTop: space[3],
-            paddingBottom: space[5] + insets.bottom,
-            gap: space[5],
           }}
         >
           <View
@@ -52,7 +53,18 @@ export function Sheet({ visible, onClose, children, dismissable = true }: Props)
               backgroundColor: colors.seatEmpty,
             }}
           />
-          {children}
+          <ScrollView
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{
+              paddingHorizontal: space.gutter,
+              paddingTop: space[5],
+              paddingBottom: space[5] + insets.bottom,
+              gap: space[5],
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
