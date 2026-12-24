@@ -1,6 +1,7 @@
 import { hostName, priceWords } from '../src/support/api';
 
 jest.mock('../src/lib/supabase', () => ({ supabase: {} }));
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
 describe('host cards', () => {
   it('shows a professional by their real name, a listener by nickname', () => {

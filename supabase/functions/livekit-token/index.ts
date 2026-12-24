@@ -7,9 +7,9 @@
 //   { action: 'support_rooms' }                       live support rooms: title, host's nickname and badge, how many (never who)
 //   { action: 'one_on_one_request', hostId }          asks a host for one-on-one, and alerts the host's phone
 //   { action: 'delete_account' }                      deletes the person's own account and everything tied to it
-//   { action: 'login', nickname, password }           logs in with a nickname and password (before signing in)
-//   { action: 'signup', nickname, password }          makes an account with a nickname and password (before signing in)
-//   { action: 'set_password', password }              sets or changes this account's password
+//   { action: 'login', nickname, password, device? }  logs in with a nickname and password (before signing in)
+//   { action: 'signup', nickname, password, device? } makes an account with a nickname and password (before signing in)
+//   { action: 'set_password', password, device? }     sets or changes this account's password
 //   { action: 'create', door, title, topic?, capacity?, private? }  starts a Talk or Play room (Start something)
 //   { action: 'host', roomId, personId, act, reason? }  a trained host lowers a hand, mutes or removes someone
 //   { action: 'hand', roomId, up }                    raises or lowers your hand in a room you're in
@@ -36,6 +36,11 @@ async function passwordSession(email: string, password: string) {
   const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false } });
   const { data } = await auth.auth.signInWithPassword({ email, password });
   return data.session ? { access_token: data.session.access_token, refresh_token: data.session.refresh_token } : null;
+}
+
+async function sha256(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function json(body: unknown, status = 200) {
@@ -263,6 +268,17 @@ Deno.serve(async (req) => {
     return json({ error: 'Bad request' }, 400);
   }
 
+  // The random code the app keeps on this phone (src/lib/device.ts), as a hash. Null when it has none.
+  const device = typeof body.device === 'string' && /^[0-9a-f]{32}$/.test(body.device) ? await sha256(body.device) : null;
+  // This phone has logged in to this account: wrong tries made elsewhere never keep it out.
+  async function knowDevice(userId: string) {
+    if (!device) return;
+    await admin
+      .from('login_devices')
+      .upsert({ user_id: userId, device, last_at: new Date().toISOString() })
+      .then(() => {}, () => {});
+  }
+
   // A room link, before the visitor has an account (docs/design/pages/link-first.md › Link preview).
   // Only the room's title and how many seats are taken: never who is in it. Support rooms are never
   // shown by link (CLAUDE.md, Never list), so they look like a room that has ended.
@@ -294,23 +310,33 @@ Deno.serve(async (req) => {
     const nickname = String(body.nickname ?? '').trim().toLowerCase();
     const password = String(body.password ?? '');
     if (!/^[a-z0-9_]{2,20}$/.test(nickname) || !password || password.length > 72) return json({ status: 'wrong' });
-    const { data: lock } = await admin.from('login_failures').select('failures, locked_until').eq('nickname', nickname).maybeSingle();
-    if (lock?.locked_until && new Date(lock.locked_until).getTime() > Date.now()) return json({ status: 'locked' });
     // ilike ignores capitals, like the unique nickname index; _ is escaped so it isn't a wildcard.
     const { data: profile } = await admin.from('profiles').select('id').ilike('nickname', nickname.replace(/_/g, '\\_')).maybeSingle();
+    // Wrong tries count against where they come from: a phone that has logged in to this account before,
+    // or else the network address (20261020000000_login_tries.sql).
+    const { data: known } =
+      profile && device
+        ? await admin.from('login_devices').select('user_id').eq('user_id', profile.id).eq('device', device).maybeSingle()
+        : { data: null };
+    const ip = req.headers.get('cf-connecting-ip') ?? (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+    const source = known ? `dev:${device}` : `net:${await sha256(ip || 'unknown')}`;
+    const { data: locks, error: locksError } = await admin
+      .from('login_tries')
+      .select('source')
+      .eq('nickname', nickname)
+      .in('source', known ? [source] : [source, 'all'])
+      .gt('locked_until', new Date().toISOString());
+    // If the tries can't be read, refuse: guessing must never go uncounted.
+    if (locksError) return json({ error: 'Could not log in' }, 500);
+    if ((locks ?? []).length > 0) return json({ status: 'locked' });
     const email = profile ? (await admin.auth.admin.getUserById(profile.id)).data.user?.email : null;
     const session = email ? await passwordSession(email, password) : null;
     if (!session) {
-      // shortcut: two wrong tries at the same moment can count as one; fine for a 5-try lock.
-      const failures = (lock?.failures ?? 0) + 1;
-      await admin.from('login_failures').upsert(
-        failures >= 5
-          ? { nickname, failures: 0, locked_until: new Date(Date.now() + 15 * 60_000).toISOString() }
-          : { nickname, failures, locked_until: null },
-      );
-      return json({ status: failures >= 5 ? 'locked' : 'wrong' });
+      const { data: locked } = await admin.rpc('login_failed', { p_nickname: nickname, p_source: source });
+      return json({ status: locked === true ? 'locked' : 'wrong' });
     }
-    if (lock) await admin.from('login_failures').delete().eq('nickname', nickname);
+    await admin.from('login_tries').delete().eq('nickname', nickname).eq('source', source);
+    await knowDevice(profile!.id as string);
     return json({ status: 'ok', ...session });
   }
 
@@ -347,6 +373,7 @@ Deno.serve(async (req) => {
       return json({ error: 'Could not make the account' }, 500);
     }
     await admin.from('signup_attempts').insert({ ip });
+    await knowDevice(created.user.id);
     const session = await passwordSession(email, password);
     // Made, but signing in hit a limit: the app logs in with the same nickname and password instead.
     if (!session) return json({ status: 'made_log_in' });
@@ -433,6 +460,7 @@ Deno.serve(async (req) => {
     // A new password signs the account out everywhere, so this phone gets a fresh sign-in.
     const session = await passwordSession(email, password);
     if (!session) return json({ error: 'Could not sign in again' }, 500);
+    await knowDevice(user.id);
     return json({ status: 'saved', ...session });
   }
 
@@ -452,10 +480,11 @@ Deno.serve(async (req) => {
 
   // Is any trained host in a support room or online to open one? A yes/no only: never who, never how many.
   if (action === 'support') {
-    const [{ data: hostRows }, { data: rooms }] = await Promise.all([
+    const [{ data: hostRows }, { data: rooms }, avoid] = await Promise.all([
       admin.from('hosts').select('user_id'),
       // Group support rooms only: a host busy in a one-on-one isn't a room anyone can come into.
       admin.from('rooms').select('livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      avoidList(),
     ]);
     const hostIds = new Set((hostRows ?? []).map((h) => h.user_id as string));
     const people = await peopleIn((rooms ?? []).map((r) => r.livekit_room_name as string)).catch(
@@ -463,7 +492,8 @@ Deno.serve(async (req) => {
     );
     let hostInRoom = false;
     people.forEach((list) => {
-      if (list.some((p) => hostIds.has(p))) hostInRoom = true;
+      // Only rooms this person could go into, the same as the list below and joining.
+      if (list.some((p) => hostIds.has(p)) && !list.some((p) => avoid.has(p))) hostInRoom = true;
     });
     return json({ hostInRoom, iAmHost: hostIds.has(user.id) });
   }
@@ -471,9 +501,10 @@ Deno.serve(async (req) => {
   // Live support rooms for the support page: only rooms with a host in them, and only how many people,
   // never who (CLAUDE.md, Never list). The host's nickname and badge are shown: hosting is a public role.
   if (action === 'support_rooms') {
-    const [{ data: hostRows }, { data: rooms }] = await Promise.all([
+    const [{ data: hostRows }, { data: rooms }, avoid] = await Promise.all([
       admin.from('host_profiles').select('user_id, kind'),
       admin.from('rooms').select('id, title, capacity, livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      avoidList(),
     ]);
     const badge = new Map((hostRows ?? []).map((h) => [h.user_id as string, h.kind as string]));
     const { data: allHosts } = await admin.from('hosts').select('user_id');
@@ -486,6 +517,8 @@ Deno.serve(async (req) => {
       const people = await service.listParticipants(r.livekit_room_name as string).catch(() => []);
       const host = people.find((p) => hostIds.has(p.identity));
       if (!host) continue;
+      // The same check as joining and the other room lists: rooms with someone blocked, either way, aren't listed.
+      if (people.some((p) => avoid.has(p.identity))) continue;
       list.push({
         id: r.id,
         title: r.title ?? 'Someone to talk to',
