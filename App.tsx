@@ -37,6 +37,7 @@ import { teamAlerts, type Danger } from './src/lib/danger';
 import { HostToolsScreen } from './src/screens/HostToolsScreen';
 import { AfterRoomScreen } from './src/screens/AfterRoomScreen';
 import { PausedScreen } from './src/screens/PausedScreen';
+import { TeamNoteScreen } from './src/screens/TeamNoteScreen';
 import { HomeScreen, type DoorName } from './src/screens/home/HomeScreen';
 import { LearnScreen } from './src/screens/home/LearnScreen';
 import { MeScreen } from './src/screens/home/MeScreen';
@@ -50,7 +51,7 @@ import { clearReminders, onReminderTap } from './src/lib/reminders';
 import { forgetPush, registerPush } from './src/lib/push';
 import { LearnSubjectScreen } from './src/screens/home/LearnSubjectScreen';
 import { TalkDoorScreen } from './src/screens/home/TalkDoorScreen';
-import { myBan, type Ban } from './src/lib/safety';
+import { myBan, myTeamNotes, type Ban, type TeamNote } from './src/lib/safety';
 import { deleteMyAccount, type RoomInfo, type RoomRequest } from './src/rooms/api';
 import { LegalModal } from './src/components/LegalModal';
 import { PRIVACY, TERMS } from './src/content/legal';
@@ -311,6 +312,7 @@ function SignedIn({
   const [ban, setBan] = useState<Ban | null>(null);
   // A room link waits until we know whether the account is paused.
   const [banChecked, setBanChecked] = useState(false);
+  const checkNotes = useRef<() => void>(() => {});
   // A reminder tapped on the lock screen: its room opens once the person is ready, like a link.
   const [reminderRequest, setReminderRequest] = useState<RoomRequest | null>(null);
   const colors = useColors();
@@ -338,6 +340,8 @@ function SignedIn({
         },
         () => setScreen((now) => (now.name === 'after' ? now : { name: 'groups', show: 'groups' })),
         (kind, data) => {
+          // Shown over everything as soon as they're not in a room.
+          if (kind === 'team_note') return checkNotes.current();
           // A room you're in is minimised, never left, so the message shows.
           if (kind === 'message') setRoomShown(false);
           setScreen((now) =>
@@ -368,6 +372,25 @@ function SignedIn({
       .then(setBan)
       .catch(() => {})
       .finally(() => setBanChecked(true));
+  }, []);
+
+  // Notes from the Circles team (a warning, an answer): one at a time, before anything else, but never in the
+  // middle of a room. Looked for when Circles opens or comes back, and after a room.
+  const [notes, setNotes] = useState<TeamNote[]>([]);
+  checkNotes.current = () =>
+    void myTeamNotes()
+      .then(setNotes)
+      .catch(() => {});
+  useEffect(() => {
+    checkNotes.current();
+    const sub = AppState.addEventListener('change', (now) => {
+      if (now !== 'active') return;
+      checkNotes.current();
+      void myBan()
+        .then(setBan)
+        .catch(() => {});
+    });
+    return () => sub.remove();
   }, []);
 
   // Opened from a room link: go to that room once they have a nickname (the age is asked on the way).
@@ -510,6 +533,9 @@ function SignedIn({
   const { nickname } = state.profile;
   if (!nickname) return <NicknameScreen onSaved={() => void reload()} onBack={signOut} />;
   if (ban) return <PausedScreen ban={ban} onLogOut={() => confirmSignOut()} onDelete={confirmDeleteAccount} />;
+  if (notes.length > 0 && !active && !danger) {
+    return <TeamNoteScreen key={notes[0].id} note={notes[0]} onSeen={() => setNotes((all) => all.slice(1))} />;
+  }
 
   const me = { id: session.user.id, nickname };
   // Hosting needs the 18+ answer: asked first, before the long form.
@@ -581,6 +607,7 @@ function SignedIn({
                 // A room that never started: back to the form, with what they typed still there.
                 else if (request.kind === 'create' && !straightHome) setScreen({ name: 'start', door: request.door, draft: request });
                 else home();
+                checkNotes.current();
                 void myBan()
                   .then(setBan)
                   .catch(() => {});

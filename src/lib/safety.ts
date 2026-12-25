@@ -32,6 +32,12 @@ export async function addReportEvidence(roomId: string | null, evidence: string)
   await supabase.rpc('add_report_evidence', { p_room: roomId, p_evidence: evidence });
 }
 
+// Who else was in the room when a report was sent. The room server knows, so nobody can make it up. A report
+// is never held up or lost because of this.
+export async function noteWhoWasHere(roomId: string | null): Promise<void> {
+  if (roomId) await supabase.functions.invoke('livekit-token', { body: { action: 'report_here', roomId } }).catch(() => {});
+}
+
 export async function submitReport(
   target: ReportTarget,
   roomId: string | null,
@@ -80,4 +86,33 @@ export async function myBan(): Promise<Ban | null> {
   if (error) throw error;
   const row = (data as Ban[] | null)?.[0];
   return row ?? null;
+}
+
+// Notes from the Circles team: a warning, the answer to an appeal, or a reply. Each is shown once.
+export type TeamNote = { id: number; kind: 'warning' | 'appeal' | 'reply'; rule: string | null; body: string; created_at: string };
+
+export async function myTeamNotes(): Promise<TeamNote[]> {
+  const { data, error } = await supabase.rpc('my_team_notes');
+  if (error) throw error;
+  return (data as TeamNote[] | null) ?? [];
+}
+
+export async function seeTeamNote(id: number): Promise<void> {
+  const { error } = await supabase.rpc('see_team_note', { p_id: id });
+  if (error) throw error;
+}
+
+// An appeal about a warning, or, with no note, about this paused or closed account. One for each.
+export async function sendAppeal(text: string, noteId: number | null): Promise<void> {
+  const { error } = await supabase.rpc('send_appeal', { p_text: text, p_note: noteId });
+  // Sent from another phone, or a moment ago: it's with the team already.
+  if (error && !error.message.includes('sent_already')) throw error;
+}
+
+export type Appeal = { sent_at: string; answered_at: string | null; reply: string | null };
+
+export async function myAppeal(): Promise<Appeal | null> {
+  const { data, error } = await supabase.rpc('my_appeal');
+  if (error) throw error;
+  return (data as Appeal[] | null)?.[0] ?? null;
 }

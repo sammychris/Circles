@@ -201,6 +201,8 @@ export function onReminderTap(
       Notifications.clearLastNotificationResponse();
       // A friend's message travels as an invitation, which older versions know what to do with.
       if (data.about === 'message') return onOther?.('message', data);
+      // So does a note from the Circles team.
+      if (data.about === 'team') return onOther?.('team_note', data);
       onInvitation?.();
       return;
     }

@@ -181,7 +181,21 @@ export function RemoveSheet({
 }
 
 // "This wasn't fair": a short note that goes to the Circles team with the removal.
-export function AppealSheet({ visible, onClose, onSend }: { visible: boolean; onClose: () => void; onSend: (text: string) => void }) {
+export function AppealSheet({
+  visible,
+  onClose,
+  onSend,
+  title = "This wasn't fair",
+  line = "Tell the Circles team what happened. They'll look at it with the host's reason.",
+  max = 300,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSend: (text: string) => void;
+  title?: string;
+  line?: string;
+  max?: number;
+}) {
   const colors = useColors();
   const [text, setText] = useState('');
   useEffect(() => {
@@ -190,17 +204,17 @@ export function AppealSheet({ visible, onClose, onSend }: { visible: boolean; on
   return (
     <Sheet visible={visible} onClose={onClose}>
       <Text variant="title" accessibilityRole="header">
-        This wasn't fair
+        {title}
       </Text>
       <Text variant="body" color="textSoft">
-        Tell the Circles team what happened. They'll look at it with the host's reason.
+        {line}
       </Text>
       <TextInput
         accessibilityLabel="What happened"
         value={text}
         onChangeText={setText}
         multiline
-        maxLength={300}
+        maxLength={max}
         maxFontSizeMultiplier={rules.maxTextScale}
         placeholderTextColor={colors.textMeta}
         selectionColor={colors.ember}

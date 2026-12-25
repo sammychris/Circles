@@ -102,8 +102,8 @@ Deno.serve(async (req) => {
         after.takeOut ? attempt('room', () => takeOut(after.takeOut!)) : null,
         after.takeOutOf ? attempt('room', () => voice().removeParticipant(after.takeOutOf!.room, after.takeOutOf!.person)) : null,
         after.endRoom ? attempt('room', () => voice().deleteRoom(after.endRoom!)) : null,
-        after.note.length > 0 ? attempt('alert', () => ring(after.note, 'You have a message from the Circles team.', { kind: 'team_note' })) : null,
-        after.booked.length > 0 ? attempt('alert', () => ring(after.booked, 'A time you booked was cancelled. You can choose another.', { kind: 'booking' })) : null,
+        after.note.length > 0 ? attempt('alert', () => ring(after.note, 'You have a message from the Circles team.', { kind: 'invitation', about: 'team' })) : null,
+        after.booked.length > 0 ? attempt('alert', () => ring(after.booked, 'A time you booked was cancelled. You can choose another.', { kind: 'booking_cancelled' })) : null,
       ]);
       return json({ ok: true, missed: [...new Set(missed)] });
     }

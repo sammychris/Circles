@@ -34,9 +34,10 @@ export const PRIVACY: LegalDoc = {
         'A random account number that ties your account together. It is not your phone number.',
         'Your nickname, and your date of birth. We use your date of birth only to check you are 18 or over. We never show it to anyone.',
         'Your email, only if you choose to add one.',
-        'Things you do to keep rooms safe: reports you send, people you block. Reports are only seen by the Circles team. A report also carries a short description of what was on the table at the time.',
+        'Things you do to keep rooms safe: reports you send, people you block. Reports are only seen by the Circles team. A report also carries a short description of what was on the table at the time, and the nicknames of the people who were in the room. A report from a "Need someone to talk to" room never lists who was there.',
         'If you press danger, an alert goes straight to the Circles team: your nickname, the room, who it is about, and whether you blocked them. Pressed from a private chat, your last messages with that person go too. Only the Circles team sees it.',
         'If a trained host removes you from a room, a note of it with the reason, and your appeal if you send one, so the Circles team can check it was fair.',
+        'If the Circles team warns you, pauses your account or closes it: what they did and why, your appeal, and their answer. Messages you send us from Help & contact, and our reply.',
         'Photos you put on the table. They are shared only with the people in that room, through links that stop working after 3 hours, and the photos are deleted about 3 hours later. If someone reports them, they are kept so the Circles team can check them.',
         'Private messages between you and one other person, for 30 days. Then they are deleted. Neither of you is told whether the other has read them.',
         'Who can read a private message: the two of you. If one of you reports the other, up to 20 of your messages are copied to the report, and the Circles team reads them. Messages are not locked end to end, so the people who run Circles could open them. We only look at the ones someone reports.',
@@ -75,6 +76,7 @@ export const PRIVACY: LegalDoc = {
       paragraphs: [
         'Your account stays until you delete it. Deleting your account (Me, then Delete my account) deletes your nickname, date of birth, email, saves, blocks, thank-yous, reminders, group places, invitations, private messages (on both sides) and phone alert addresses straight away.',
         'Reports, and the messages copied to them, are kept while they help us keep people safe, then deleted. A report you sent stays after you delete your account, without your account linked, so we can still act on it. A report about you keeps the nickname you had.',
+        'If we paused or closed your account, we keep its nickname and a code for the phone you used, even after you delete it, so a pause can\'t be skipped by starting again. For a pause, only until it ends.',
       ],
     },
     {

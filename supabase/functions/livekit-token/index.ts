@@ -21,6 +21,7 @@
 //   { action: 'danger_status', id }                   whether the team was alerted and has seen it (tries again if not)
 //   { action: 'danger_update', id, threatId | mistake }  who the danger is, or "pressed by mistake"
 //   { action: 'danger_test' }                         the Circles team only: a test alert to their own phones
+//   { action: 'report_here', roomId }                 after a report from a room you're in: who was there, for the team only
 //   { action: 'hand', roomId, up }                    raises or lowers your hand in a room you're in
 //   { action: 'preview', roomId }                     a room link's title and seat count, before signing up
 //   { action: 'schedule', door, title, ..., startsAt | weekly }  sets a room for later, or a weekly group
@@ -667,6 +668,33 @@ Deno.serve(async (req) => {
     return json({ rooms: list });
   }
 
+  // Who was in the room when this person's report was sent, for the Circles team (not support rooms, whose
+  // people are never listed, and only for someone who is in the room themselves).
+  async function saveWhoWasHere(roomId: string | null): Promise<void> {
+    if (!roomId) return;
+    const { data: where } = await admin.from('rooms').select('id, livekit_room_name').eq('id', roomId).neq('door', 'support').maybeSingle();
+    if (!where) return;
+    const people = await service.listParticipants(where.livekit_room_name as string).catch(() => []);
+    if (!people.some((p) => p.identity === user.id)) return;
+    const { data: mine } = await admin
+      .from('reports')
+      .select('id')
+      .eq('reporter_id', user.id)
+      .eq('room_id', roomId)
+      .in('status', ['open', 'reviewing'])
+      .gte('updated_at', new Date(Date.now() - 5 * 60_000).toISOString())
+      .order('updated_at', { ascending: false })
+      .limit(1);
+    if (!mine || mine.length === 0) return;
+    const here = people.filter((p) => p.identity !== user.id).map((p) => ({ id: p.identity, name: (p.name ?? '').slice(0, 20) }));
+    await admin.from('reports').update({ here }).eq('id', mine[0].id);
+  }
+
+  if (action === 'report_here') {
+    await saveWhoWasHere(String(body.roomId ?? '')).catch(() => {});
+    return json({ status: 'ok' });
+  }
+
   // Raise or lower your own hand, in a room you're in right now. The server sets it, so a hand is the
   // only thing a person can change about themselves in a room.
   if (action === 'hand') {
@@ -767,6 +795,7 @@ Deno.serve(async (req) => {
     await supabase
       .rpc('submit_report', { p_reported: about, p_reported_name: aboutName, p_room: opts.roomId, p_reason: 'danger', p_details: opts.details })
       .then(() => {}, () => {});
+    await saveWhoWasHere(opts.roomId).catch(() => {});
     // Pressed again a moment later about the same thing: the same alert.
     let again = admin
       .from('danger_alerts')

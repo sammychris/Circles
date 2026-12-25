@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
-import { REPORT_DETAILS_MAX, REPORT_REASONS, addReportEvidence, submitReport, type ReportReason, type ReportTarget } from '../lib/safety';
+import { REPORT_DETAILS_MAX, REPORT_REASONS, addReportEvidence, noteWhoWasHere, submitReport, type ReportReason, type ReportTarget } from '../lib/safety';
 import { reportPrivate } from '../lib/privateChat';
 import { looksOffline } from '../lib/validation';
 import { border, fonts, radius, rules, size, space, type, useColors } from '../theme';
@@ -70,6 +70,7 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
     try {
       const result = privateChat && target !== 'room' ? await reportPrivate(target, privateChat.messageId, chosen, details) : await submitReport(target, roomId, chosen, details);
       if (evidence) await addReportEvidence(roomId, evidence).catch(() => {});
+      if (!privateChat) void noteWhoWasHere(roomId);
       setMerged(result === 'merged');
       setStage('sent');
     } catch (e) {
