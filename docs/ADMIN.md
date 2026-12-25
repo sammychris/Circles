@@ -59,7 +59,7 @@ The four database files here come after the ones in `docs/NEXT.md`, so everythin
    ```
 5. **The page:** fill in the two values in `admin/config.js` and put the folder `admin/` on a web host at an address of its own. `admin/_headers` holds its safety settings for hosts that read that file (Netlify and Cloudflare Pages do); another host needs the same ones set.
 6. Open it, sign in, scan the picture with an authenticator app, and type the 6 digits.
-7. **The app**, as in `docs/NEXT.md`, after the two privacy lines are approved.
+7. **The app**, as in `docs/NEXT.md`, after the three privacy lines are approved.
 
 **To add an admin after that:** Team › Add an admin. The page shows a code to give them. It works once, for about an hour. They choose their own password and set up their own 6-digit code.
 

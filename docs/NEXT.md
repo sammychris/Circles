@@ -13,7 +13,7 @@ What it is and the steps: `docs/ADMIN.md`, on the branch `claude/circles-admin`.
 
 A later migration on another branch needs a number after `20261101050000`, or `npx supabase db push` refuses it until `--include-all` is added.
 
-**Waiting for Sammy:** trying it with the sample data, the two new lines in `src/content/legal.ts` (who was in the room when a report is sent; what is kept after a pause or closing), and a checked crisis line.
+**Waiting for Sammy:** trying it with the sample data, the three new lines in `src/content/legal.ts` (who was in the room when a report is sent; warnings, appeals and messages to the team; what is kept after a pause or closing), and a checked crisis line.
 
 ---
 

@@ -919,7 +919,7 @@ Sammy: "Start building", only Sammy as admin for now, and "Make sure that it's s
 - 48 new database checks (189 in all) and 23 new app and page tests (320 in all). They include every page and its main buttons opened on a real copy of the database.
 - Checked against the `circles-reviewer` list by the session that built it, not yet by fresh eyes.
 
-**Limits:** see "Not checked" in `docs/ADMIN.md`. Two new lines in the privacy text wait for Sammy: who was in the room when a report is sent, and what is kept after a pause or closing.
+**Limits:** see "Not checked" in `docs/ADMIN.md`. Three new lines in the privacy text wait for Sammy: who was in the room when a report is sent; warnings, appeals and messages to the team; and what is kept after a pause or closing.
 
 ---
 
