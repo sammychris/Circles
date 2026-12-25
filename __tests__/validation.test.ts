@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import {
   cleanCode,
   isAdult,
@@ -8,6 +10,8 @@ import {
   realEmail,
   toIsoDate,
 } from '../src/lib/validation';
+
+const cases = JSON.parse(readFileSync(join(__dirname, '..', 'scripts', 'name-cases.json'), 'utf8')) as { ok: string[]; reserved: string[]; rude: string[] };
 
 test('the login-only email is never shown as an email', () => {
   expect(realEmail('3f2a@users.circles.invalid')).toBeNull();
@@ -56,6 +60,12 @@ describe('date of birth', () => {
     expect(isAdult(parseDateOfBirth('9', '10', '2008', today)!, today)).toBe(false);
     expect(isAdult(parseDateOfBirth('1', '1', '2012', today)!, today)).toBe(false);
   });
+});
+
+describe('names that pass for the team, and insults', () => {
+  it.each(cases.ok)('lets %s in', (n) => expect(nicknameProblem(n)).toBeNull());
+  it.each(cases.reserved)('keeps %s for the team', (n) => expect(nicknameProblem(n)).toBe('reserved'));
+  it.each(cases.rude)('refuses %s', (n) => expect(nicknameProblem(n)).toBe('rude'));
 });
 
 describe('nickname', () => {

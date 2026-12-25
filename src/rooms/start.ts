@@ -24,7 +24,7 @@ export function topicLabel(topic: string | null | undefined): string | null {
 export const ROOM_SIZES = [4, 5, 6] as const;
 export const TITLE_MAX = 40;
 
-export type TitleProblem = 'tooShort' | 'tooLong' | 'number' | 'link' | 'reserved' | null;
+export type TitleProblem = 'tooShort' | 'tooLong' | 'number' | 'link' | 'reserved' | 'rude' | null;
 
 // Keep in step with the room server's titleBreaksRules (__tests__/start.test.ts checks both).
 const LOOKALIKES: Record<string, string> = {
@@ -40,8 +40,12 @@ const RESERVED_JOINED = [
   'supportgroup', 'supportroom', 'peersupport',
 ];
 const RESERVED_WORDS = /\b(admin|administrator|mod|mods|staff|host)\b/;
+// l, 1 and I look the same, so "CircIes" is "Circles".
+const oneShape = (s: string) => s.replace(/l/g, 'i');
+const RUDE_JOINED = /(fuck|nigger|nigga|faggot|motherf)/;
+const RUDE_WORDS = /\b(bitch|whore|siut|cunt|asshoie|dickhead|pussy|paedophi|pedophi|ashawo|oiosho)/;
 
-function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | null {
+function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | 'rude' | null {
   // Phone numbers: at least 7 digits once everything but letters and digits is taken out.
   if (/\p{Nd}{7,}/u.test(title.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, ''))) return 'number';
   if (/(https?:|www\.|\.(com|ng|net|org|io|me|ly|co)\b|@[a-z0-9_]{3,})/i.test(title)) return 'link';
@@ -51,7 +55,8 @@ function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | null 
     .replace(/[^a-z]+/g, ' ')
     .trim();
   const joined = plain.replace(/ /g, '');
-  if (RESERVED_JOINED.some((word) => joined.includes(word)) || RESERVED_WORDS.test(plain)) return 'reserved';
+  if (RESERVED_JOINED.some((word) => oneShape(joined).includes(oneShape(word))) || RESERVED_WORDS.test(plain)) return 'reserved';
+  if (RUDE_JOINED.test(joined) || RUDE_WORDS.test(oneShape(plain))) return 'rude';
   return null;
 }
 
@@ -70,4 +75,5 @@ export const TITLE_PROBLEM_TEXT: Record<Exclude<TitleProblem, null>, string> = {
   number: 'Leave phone numbers out. Everyone can see the name.',
   link: 'Leave out web links and @names. Everyone can see the name.',
   reserved: 'That name could be mistaken for the Circles team or a support room, which always has a trained host. Pick another.',
+  rude: 'Pick a kinder name. Everyone can see it.',
 };

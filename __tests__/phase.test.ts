@@ -1,4 +1,4 @@
-import { clock, minPeopleFor, roomPhase, secondsLeft } from '../src/rooms/phase';
+import { canTalk, clock, minPeopleFor, roomPhase, secondsLeft } from '../src/rooms/phase';
 
 const talk = { isSupport: false, hostPresent: false };
 const support = { isSupport: true, hostPresent: true };
@@ -20,12 +20,17 @@ describe('roomPhase', () => {
     expect(minPeopleFor(false)).toBe(2);
     expect(roomPhase({ ...support, count: 2, everLive: false })).toBe('waiting');
     expect(roomPhase({ ...support, count: 3, everLive: false })).toBe('live');
-    expect(roomPhase({ ...support, count: 2, everLive: true })).toBe('countdown');
+    // Once started, nobody is cut off because someone else went.
+    expect(roomPhase({ ...support, count: 2, everLive: true })).toBe('live');
+    expect(roomPhase({ ...support, count: 1, everLive: true })).toBe('countdown');
   });
 
-  it('never runs a support room without a host', () => {
+  it('never starts a support room without a host, and lets people finish when the host goes', () => {
     expect(roomPhase({ count: 5, everLive: false, isSupport: true, hostPresent: false })).toBe('waiting');
-    expect(roomPhase({ count: 5, everLive: true, isSupport: true, hostPresent: false })).toBe('countdown');
+    expect(roomPhase({ count: 5, everLive: true, isSupport: true, hostPresent: false })).toBe('finishing');
+    expect(roomPhase({ count: 1, everLive: true, isSupport: true, hostPresent: false })).toBe('countdown');
+    expect(canTalk('finishing')).toBe(true);
+    expect(canTalk('countdown')).toBe(false);
     expect(roomPhase({ count: 3, everLive: false, isSupport: true, hostPresent: true })).toBe('live');
   });
 });
