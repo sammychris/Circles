@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+import sys, json, time, urllib.request as u
+def call(who, act, text=""):
+    b = json.dumps({"who": who, "act": act, "text": text}).encode()
+    return u.build_opener(u.ProxyHandler({})).open(u.Request("http://127.0.0.1:8091", b), timeout=40).read().decode()
+who, act, text = sys.argv[1], sys.argv[2], " ".join(sys.argv[3:])
+out = call(who, act, text); end = time.time() + 480
+while act == "turn" and out.strip() == "[]" and time.time() < end: out = call(who, act)  # keep waiting quietly
+print(out, end="")
