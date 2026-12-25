@@ -1,19 +1,16 @@
-# One open speech process. In: JSON {voice,rate,pitch,text} per line. Out: JSON {wav: base64} per line.
-import ctypes, sys, json, base64, struct
-L = ctypes.CDLL("libespeak-ng.so.1")
-RATE = L.espeak_Initialize(2, 0, None, 0)  # 2 = return the sound, don't play it
-buf = bytearray()
-@ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_short), ctypes.c_int, ctypes.c_void_p)
-def got(wav, n, ev):
-    if wav and n > 0: buf.extend(ctypes.string_at(wav, n * 2))
-    return 0
-L.espeak_SetSynthCallback(got)
+# One open speech process with natural voices (Piper). In: JSON {voice,speed,text} per line. Out: JSON {seconds,wav}.
+import sys, json, base64, struct, os
+from piper import PiperVoice, SynthesisConfig
+D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../voices")
+V = {}
+def get(n):
+    if n not in V: V[n] = PiperVoice.load(os.path.join(D, n + ".onnx"))
+    return V[n]
+for n in sys.argv[1:]: list(get(n).synthesize("ready"))
+print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
-    r = json.loads(line); buf.clear()
-    bad = L.espeak_SetVoiceByName(r["voice"].encode())
-    L.espeak_SetParameter(1, r["rate"], 0); L.espeak_SetParameter(3, r["pitch"], 0)
-    t = r["text"].encode() + b"\0"
-    L.espeak_Synth(t, ctypes.c_size_t(len(t)), 0, 0, 0, 1, None, None); L.espeak_Synchronize()
-    d = bytes(buf)
-    h = b"RIFF" + struct.pack("<I", 36 + len(d)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16) + b"data" + struct.pack("<I", len(d))
-    print(json.dumps({"bad_voice": bool(bad), "seconds": round(len(d) / 2 / RATE, 2), "wav": base64.b64encode(h + d).decode()}), flush=True)
+    r = json.loads(line); v = get(r["voice"]); hz = v.config.sample_rate; d = b""
+    try: d = b"".join(c.audio_int16_bytes for c in v.synthesize(r["text"], SynthesisConfig(length_scale=1 / r["speed"], noise_scale=0.75, noise_w_scale=0.9)))
+    except Exception as e: print(e, file=sys.stderr)
+    h = b"RIFF" + struct.pack("<I", 36 + len(d)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, hz, hz * 2, 2, 16) + b"data" + struct.pack("<I", len(d))
+    print(json.dumps({"seconds": round(len(d) / 2 / hz, 2), "wav": base64.b64encode(h + d).decode()}), flush=True)

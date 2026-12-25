@@ -153,3 +153,9 @@ Sammy wants email as an optional box, and a way to log back in. `EMAIL_ENABLED` 
 - A contact email for the Privacy Policy (before a wide launch).
 - The choices in `docs/BUILD_NOTES.md`, all open to change (e.g. chat in support rooms, room sizes 4–6).
 - Verified Nigerian crisis line and emergency number for the help screens.
+
+## AI test users (2026-12-25)
+
+Tobi, Zee and Kemi: three AI users who join a real online voice room, hear people and talk back with natural voices, for testing before real users. Everything needed to run them again is in `tools/ai-testers/`; start with `tools/ai-testers/PEOPLE.md`. They run from a cloud session, not Sammy's PC. Accounts used: Tobi_new, Zee_plays, Kemi_vibes.
+
+Seen while testing: Tobi's first room list and first room join both failed ("Couldn't load rooms", "We couldn't get you into a room") and worked on a second try; it may only be the cloud computer's connection.
