@@ -13,7 +13,7 @@ const SUPABASE_STUB = `
   create role authenticated nologin;
   create role service_role nologin bypassrls;
   create schema auth;
-  create table auth.users (id uuid primary key, is_anonymous boolean default true);
+  create table auth.users (id uuid primary key, is_anonymous boolean default true, email text);
   -- What the sign-in carries besides who it is: aal2 means the second step (the 6-digit code) was done.
   create function auth.jwt() returns jsonb language sql stable as
     $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;

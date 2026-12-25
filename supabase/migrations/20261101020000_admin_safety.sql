@@ -68,18 +68,21 @@ declare
 begin
   with items as (
     select 'report' as type, r.id as report_id, d.id as alert_id, r.created_at as at, public.report_rank(r) as rank, r.reason, r.also_reasons,
-      r.reported_user_id as member_id, coalesce(public.nick_of(r.reported_user_id), r.reported_nickname) as member,
+      -- In a danger alert the report may name the person who needs help: the threat is who it's about.
+      case when d.id is null then r.reported_user_id else d.threat_id end as member_id,
+      case when d.id is null then coalesce(public.nick_of(r.reported_user_id), r.reported_nickname) else coalesce(public.nick_of(d.threat_id), d.threat_nickname) end as member,
+      case when d.at_risk_id is distinct from d.presser_id then public.nick_of(d.at_risk_id) end as worried_about,
       r.room_id, r.status, r.claimed_name, r.claimed_by = a.user_id as claimed_by_me, r.handled_at as done_at,
       d.seen_at, d.mistake_at is not null as mistake, d.id is not null as danger,
       exists (select 1 from public.report_messages m where m.report_id = r.id) as has_messages
     from public.reports r
     left join lateral (select x.* from public.danger_alerts x where x.report_id = r.id order by x.created_at desc limit 1) d on true
-    where (r.status in ('actioned', 'dismissed')) = done and not public.is_own_case(a, r.reported_user_id, r.reporter_id)
+    where (r.status in ('actioned', 'dismissed')) = done and not public.is_own_case(a, r.reported_user_id, r.reporter_id) and not public.is_own_case(a, d.threat_id)
       and (p_reason is null or r.reason = p_reason or p_reason = any (r.also_reasons))
     union all
     -- Alerts whose report couldn't be saved, or was sent before they were joined.
-    select 'alert', null, d.id, d.created_at, 0, 'danger', '{}', coalesce(d.threat_id, d.at_risk_id),
-      coalesce(public.nick_of(d.threat_id), d.threat_nickname, public.nick_of(d.at_risk_id)),
+    select 'alert', null, d.id, d.created_at, 0, 'danger', '{}', d.threat_id,
+      coalesce(public.nick_of(d.threat_id), d.threat_nickname), case when d.at_risk_id is distinct from d.presser_id then public.nick_of(d.at_risk_id) end,
       d.room_id, case when d.done_at is null then 'open' else 'actioned' end, null, false, d.done_at, d.seen_at, d.mistake_at is not null, true, false
     from public.danger_alerts d
     where d.report_id is null and (d.done_at is not null) = done and not public.is_own_case(a, d.threat_id, d.presser_id)
@@ -100,7 +103,9 @@ begin
   from page where page.n > greatest(0, p_offset) and page.n <= greatest(0, p_offset) + public.page_size(p_limit);
   return jsonb_build_object('items', list,
     -- Said out loud, so a report about an admin is never quietly missing.
-    'about_you', (select count(*) from public.reports r where r.status in ('open', 'reviewing') and public.is_own_case(a, r.reported_user_id)));
+    'about_you', (select count(*) from public.reports r where r.status in ('open', 'reviewing') and public.is_own_case(a, r.reported_user_id))
+      + (select count(*) from public.danger_alerts d where d.done_at is null and public.is_own_case(a, d.threat_id)
+         and not exists (select 1 from public.reports r where r.id = d.report_id and public.is_own_case(a, r.reported_user_id))));
 end;
 $$;
 
@@ -149,14 +154,14 @@ begin
     if d.id is null then raise exception 'not_found'; end if;
   end if;
   if public.is_own_case(a, r.reported_user_id, r.reporter_id) or public.is_own_case(a, d.threat_id, d.presser_id) then raise exception 'about_you'; end if;
-  who := coalesce(r.reported_user_id, d.threat_id, nullif(d.at_risk_id, d.presser_id));
+  who := case when d.id is null then r.reported_user_id else d.threat_id end;
   return jsonb_build_object(
     'report_id', r.id, 'alert_id', d.id, 'at', coalesce(r.created_at, d.created_at), 'updated_at', r.updated_at,
     'reason', coalesce(r.reason, 'danger'), 'also_reasons', coalesce(r.also_reasons, '{}'), 'urgent', r.id is null or public.report_rank(r) < 2,
     'details', r.details, 'evidence', r.evidence, 'here', r.here,
     'status', coalesce(r.status, case when d.done_at is null then 'open' else 'actioned' end),
     'claimed_name', r.claimed_name, 'claimed_by_me', r.claimed_by = a.user_id, 'handled_at', coalesce(r.handled_at, d.done_at),
-    'member_id', who, 'member', coalesce(public.nick_of(who), r.reported_nickname, d.threat_nickname),
+    'member_id', who, 'member', coalesce(public.nick_of(who), case when d.id is null then r.reported_nickname else d.threat_nickname end),
     'member_ban', (select jsonb_build_object('until', b.until, 'reason', b.reason) from public.bans b where b.user_id = who and (b.until is null or b.until > now())),
     'member_host', exists (select 1 from public.hosts h where h.user_id = who),
     'reporter_id', coalesce(r.reporter_id, d.presser_id), 'reporter', public.nick_of(coalesce(r.reporter_id, d.presser_id)),
@@ -296,15 +301,18 @@ begin
     if p_act = 'reopen' and r.status in ('open', 'reviewing') then raise exception 'not_done'; end if;
     -- Two admins pressing at the same moment: the second is told, and nothing happens twice.
     if p_act not in ('reopen', 'note') and r.status not in ('open', 'reviewing') then raise exception 'already_done'; end if;
+    select * into d from public.danger_alerts x where x.report_id = r.id order by x.created_at desc limit 1;
   elsif p_alert is not null then
     select * into d from public.danger_alerts x where x.id = p_alert for update;
     if d.id is null then raise exception 'not_found'; end if;
     if p_act not in ('reopen', 'note') and d.done_at is not null then raise exception 'already_done'; end if;
   end if;
   -- A report about a person is about that person. For a room, or a danger alert, the admin says who.
-  who := coalesce(r.reported_user_id, p_member);
+  who := case when d.id is null then coalesce(r.reported_user_id, p_member) else coalesce(p_member, d.threat_id) end;
+  -- Never punish the person someone was worried about.
+  if d.id is not null and who = d.at_risk_id and p_act in ('warn', 'pause', 'close', 'stop_hosting') then raise exception 'at_risk'; end if;
   if public.is_own_case(a, who, r.reporter_id) or public.is_own_case(a, d.threat_id, d.presser_id) then raise exception 'about_you'; end if;
-  if p_act in ('warn', 'pause', 'close', 'stop_hosting', 'note') and p_act <> 'note' then
+  if p_act in ('warn', 'pause', 'close', 'stop_hosting') then
     if who is null or not exists (select 1 from auth.users u where u.id = who) then raise exception 'person_gone'; end if;
     -- Someone on the team: only the owner acts on them.
     select * into other from public.admins x where (x.user_id = who or x.member_id = who) and x.removed_at is null limit 1;

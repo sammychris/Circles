@@ -149,6 +149,19 @@ module.exports = async (ctx) => {
     assert((await sam.call('admin_inbox')).items.some((i) => i.alert_id === lone));
   });
 
+  await check('a danger press about someone in need: they are shown as in need, and can never be punished for it', async () => {
+    const needy = await person('saf_needy');
+    const r = await report(p2, needy, 'danger');
+    const a = (await one('insert into public.danger_alerts (presser_id, at_risk_id) values ($1, $2) returning report_id', [p2, needy])).report_id;
+    assert.strictEqual(Number(a), Number(r));
+    const x = await sam.call('admin_report', [r]);
+    assert.strictEqual(x.member_id, null);
+    assert.strictEqual(x.danger.worried_about, 'saf_needy');
+    await fails(act(sam, 'pause', { report: r, rule: 'danger', hours: 24 }), 'person_gone');
+    await fails(act(sam, 'pause', { report: r, member: needy, rule: 'danger', hours: 24 }), 'at_risk');
+    await act(sam, 'dismiss', { report: r });
+  });
+
   await check('someone who deleted their account can not be acted on, but the report can still be closed', async () => {
     const gone = await person('saf_gone');
     const r = await report(p1, gone, 'hate');
