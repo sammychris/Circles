@@ -17,6 +17,8 @@ export type DraughtsGame = {
   // Moves in a row without a capture; 80 means a draw.
   quiet: number;
   last: string;
+  // The last move, to show on the board. A run of jumps counts as one, from where it began.
+  lastMove?: DraughtsMove | null;
   startedBy: string;
   // When this turn began, on the clock of the phone that runs the game, and that clock when it was sent,
   // so each phone can count down on its own.
@@ -26,7 +28,9 @@ export type DraughtsGame = {
 
 export type DraughtsMove = { from: number; to: number };
 
-const DRAW_AFTER = 80;
+export const DRAW_AFTER = 80;
+// From here the players are told how close the draw is.
+export const DRAW_WARNING = 20;
 // A team that takes longer than this has a move played for it, so the game never stalls.
 export const TURN_SECONDS = 90;
 const MAX_PLAYERS = 6;
@@ -127,13 +131,14 @@ export const draughts: TableGame<DraughtsGame> = {
     if (crowned) piece = piece.toUpperCase();
     cells[to] = piece;
     const board = cells.join('');
+    const lastMove = { from: g.chain !== null ? (g.lastMove?.from ?? from) : from, to };
     // A capture that can carry on continues, unless the man was just crowned.
     if (jumped && !crowned && capturesFrom(board, to).length > 0) {
-      return { ...g, board, chain: to, quiet: 0, turnAt: now, last: `${SIDE_NAME[g.turn]} captured. Keep jumping` };
+      return { ...g, board, lastMove, chain: to, quiet: 0, turnAt: now, last: `${SIDE_NAME[g.turn]} captured. Keep jumping` };
     }
     const next = otherSide(g.turn);
     const quiet = jumped ? 0 : g.quiet + 1;
-    const base = { ...g, board, chain: null, turn: next, quiet, turnAt: now };
+    const base = { ...g, board, lastMove, chain: null, turn: next, quiet, turnAt: now };
     if (count(board, next) === 0 || legalMoves({ board, turn: next, chain: null }).length === 0) {
       return { ...base, winner: g.turn, last: `${SIDE_NAME[g.turn]} won this game` };
     }

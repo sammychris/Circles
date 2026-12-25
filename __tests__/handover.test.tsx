@@ -274,11 +274,13 @@ describe('when the person running a game goes', () => {
     expect(role('n')).toBe('narrator');
   });
 
-  it('a note still leaves with the person who put it there', async () => {
+  it('a note stays two minutes for someone who may be back, then goes', async () => {
     const r = await roomOf('a', 'b', 'c');
     await r.do('a', (t) => t.put({ kind: 'note', text: 'hi', link: null }));
     expect(r.t('b').item?.kind).toBe('note');
     await r.drop('a');
+    expect(r.t('b').item?.kind).toBe('note');
+    await r.wait(125_000);
     expect(r.t('b').item).toBeNull();
     expect(r.t('b').endedBy).toBeNull();
   });

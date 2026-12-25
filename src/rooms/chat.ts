@@ -9,7 +9,7 @@ export const CHAT_WINDOW_MS = 10_000;
 // Only the latest messages are kept on screen.
 export const CHAT_KEEP = 200;
 
-export type ChatMessage = { id: string; from: string; nickname: string; text: string; at: number; mine: boolean };
+export type ChatMessage = { id: string; from: string; nickname: string; text: string; at: number; mine: boolean; key?: string };
 
 // Trims, removes invisible control characters and limits the length. Empty means "don't send".
 // At most this many line breaks in one message, so nobody can fill the whole chat with one.
@@ -71,8 +71,29 @@ export function utf8Decode(bytes: Uint8Array): string {
   return out;
 }
 
-export function encodeChat(text: string): Uint8Array<ArrayBuffer> {
-  return utf8Encode(JSON.stringify({ text }));
+// key: names this message, so the person who sent it can take it back.
+export function encodeChat(text: string, key?: string): Uint8Array<ArrayBuffer> {
+  return utf8Encode(JSON.stringify(key ? { text, key } : { text }));
+}
+
+export function encodeTakeBack(key: string): Uint8Array<ArrayBuffer> {
+  return utf8Encode(JSON.stringify({ gone: key }));
+}
+
+// The names in a chat packet: the message's own, or the one being taken back.
+export function chatKeys(payload: Uint8Array): { key?: string; gone?: string } {
+  try {
+    const p = JSON.parse(utf8Decode(payload)) as { key?: unknown; gone?: unknown };
+    const ok = (v: unknown) => (typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v) ? v : undefined);
+    return { key: ok(p.key), gone: ok(p.gone) };
+  } catch {
+    return {};
+  }
+}
+
+// Ten or more digits in a row, whatever is typed between them: most likely someone's phone number.
+export function looksLikePhone(text: string): boolean {
+  return /(?:\d[\s().+-]*){10,}/.test(text.normalize('NFKC'));
 }
 
 // Anything that isn't a proper chat message is ignored.

@@ -9,9 +9,11 @@ import { SIDE_NAME, leaveTeams, movedOver, otherSide, seatOnSmaller, sideOf, spl
 export const AGREE_SECONDS = 60;
 // A team that suggests nothing for this long has a move played for it, so the game never stalls.
 export const TURN_SECONDS = 120;
+// Whatever is suggested last gets at least this long to be seen before it's played.
+export const SEEN_SECONDS = 15;
 const MAX_PLAYERS = 6;
 
-export type Suggestion = { by: string; from: string; to: string; promotion: string | null; san: string; agrees: string[]; at: number };
+export type Suggestion = { by: string; from: string; to: string; promotion: string | null; san: string; agrees: string[]; at: number; first?: number };
 
 export type ChessGame = {
   teams: Record<Side, string[]>;
@@ -28,9 +30,11 @@ export type ChessGame = {
   white?: Side;
   // When this turn began, on the same clock as sentAt.
   turnAt?: number;
+  // The positions so far that could still come back, in short form: three times the same is a draw.
+  seen?: string[];
 };
 
-export type ChessMove = { type: 'suggest'; from: string; to: string; promotion?: string } | { type: 'agree' };
+export type ChessMove = { type: 'suggest'; from: string; to: string; promotion?: string } | { type: 'agree'; from?: string; to?: string; promotion?: string | null };
 
 const SQUARE = /^[a-h][1-8]$/;
 
@@ -54,6 +58,29 @@ export function describe(fen: string, from: string, to: string, promotion: strin
   }
 }
 
+// Does this move take a pawn to the far side, so the team chooses what it becomes?
+export function promotes(fen: string, from: string, to: string): boolean {
+  const chess = new Chess(fen);
+  try {
+    return chess.moves({ square: from as never, verbose: true }).some((m) => m.to === to && !!m.promotion);
+  } catch {
+    return false;
+  }
+}
+
+// A position in a few letters: the pieces, whose turn it is, castling and en passant (what the repeat
+// rule compares), folded into a short number.
+function shortPosition(fen: string): string {
+  const s = fen.split(' ').slice(0, 4).join(' ');
+  let a = 5381;
+  let b = 52711;
+  for (let i = 0; i < s.length; i++) {
+    a = (a * 33) ^ s.charCodeAt(i);
+    b = (b * 31) ^ s.charCodeAt(i);
+  }
+  return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
+}
+
 // Squares the piece on `from` can go to, for the team whose turn it is.
 export function targets(fen: string, from: string): string[] {
   const chess = new Chess(fen);
@@ -73,9 +100,15 @@ function play(g: ChessGame, s: Suggestion, now: number): ChessGame {
     return { ...g, pending: null };
   }
   const fen = chess.fen();
-  const base = { ...g, fen, pending: null, lastMove: { from: s.from, to: s.to }, last: `${SIDE_NAME[side]} played ${s.san}`, turnAt: now };
+  // After a capture or a pawn move, nothing from before can come back.
+  const key = shortPosition(fen);
+  const seen = fen.split(' ')[4] === '0' ? [key] : [...(g.seen ?? [shortPosition(g.fen)]), key];
+  const base = { ...g, fen, seen, pending: null, lastMove: { from: s.from, to: s.to }, last: `${SIDE_NAME[side]} played ${s.san}`, turnAt: now };
   if (chess.isCheckmate()) return { ...base, winner: side, last: `Checkmate. ${SIDE_NAME[side]} won this game` };
-  if (chess.isDraw() || chess.isStalemate()) return { ...base, winner: 'draw', last: "It's a draw" };
+  if (chess.isStalemate()) return { ...base, winner: 'draw', last: `${SIDE_NAME[otherSide(side)]} has no move left and isn't in check, so it's a draw` };
+  if (chess.isInsufficientMaterial()) return { ...base, winner: 'draw', last: "There aren't enough pieces left to win, so it's a draw" };
+  if (seen.filter((k) => k === key).length >= 3) return { ...base, winner: 'draw', last: "The same position came up three times, so it's a draw" };
+  if (chess.isDraw()) return { ...base, winner: 'draw', last: "50 moves each with nothing taken and no pawn moved, so it's a draw" };
   return chess.inCheck() ? { ...base, last: `${base.last}. Check` } : base;
 }
 
@@ -102,13 +135,18 @@ export const chessGame: TableGame<ChessGame> = {
       const san = describe(g.fen, m.from, m.to, promotion ?? 'q');
       if (!san) return null;
       // A new suggestion replaces the last one but keeps its clock, so nobody can hold up the game by
-      // suggesting again and again: a minute after the first suggestion, the latest one is played.
-      const s: Suggestion = { by, from: m.from, to: m.to, promotion: promotion ?? 'q', san, agrees: [by], at: g.pending?.at ?? now };
+      // suggesting again and again: a minute after the first suggestion, the latest one is played. One
+      // that comes at the last second still gets time to be seen, up to that much extra in all.
+      const first = g.pending?.first ?? g.pending?.at ?? now;
+      const at = Math.min(Math.max(g.pending?.at ?? now, now - (AGREE_SECONDS - SEEN_SECONDS) * 1000), first + SEEN_SECONDS * 2000);
+      const s: Suggestion = { by, from: m.from, to: m.to, promotion: promotion ?? 'q', san, agrees: [by], at: g.pending ? at : now, first };
       // A team of one, or enough agreement already: played straight away.
       return s.agrees.length >= needed(g.teams[side]) ? play(g, s, now) : { ...g, pending: s, last: `${SIDE_NAME[side]} is talking it over` };
     }
     if (m?.type === 'agree') {
       if (!g.pending || g.pending.agrees.includes(by)) return null;
+      // The suggestion changed while they were tapping: they agreed to the one they saw, not this one.
+      if (m.from !== undefined && (m.from !== g.pending.from || m.to !== g.pending.to || (m.promotion ?? g.pending.promotion) !== g.pending.promotion)) return null;
       const s = { ...g.pending, agrees: [...g.pending.agrees, by] };
       return s.agrees.length >= needed(g.teams[side]) ? play(g, s, now) : { ...g, pending: s };
     }
@@ -129,7 +167,7 @@ export const chessGame: TableGame<ChessGame> = {
     const next = play(g, { by: '', from: m.from, to: m.to, promotion: 'q', san, agrees: [], at: now }, now);
     return next.winner ? next : { ...next, last: `Time's up. ${SIDE_NAME[side]} played ${san}${next.last.endsWith('. Check') ? '. Check' : ''}` };
   },
-  shift: (g, ms) => ({ ...g, turnAt: (g.turnAt ?? 0) + ms, pending: g.pending ? { ...g.pending, at: g.pending.at + ms } : null }),
+  shift: (g, ms) => ({ ...g, turnAt: (g.turnAt ?? 0) + ms, pending: g.pending ? { ...g.pending, at: g.pending.at + ms, first: (g.pending.first ?? g.pending.at) + ms } : null }),
   join(g, person) {
     const teams = g.winner ? null : seatOnSmaller(g.teams, person, MAX_PLAYERS);
     return teams ? { ...g, teams } : null;

@@ -304,8 +304,9 @@ export function QuizSheet({
         <Text variant="meta" color="textMeta">
           No right answer marked? Then it's a poll.
         </Text>
-        {error ? <ErrorLine message={error} /> : null}
       </ScrollView>
+      {/* By the button, not at the end of the list, where it could be out of sight. */}
+      {error ? <ErrorLine message={error} /> : null}
       <Button label="Ask the room" variant="primary" onPress={put} />
     </Sheet>
   );

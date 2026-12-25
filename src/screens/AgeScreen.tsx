@@ -23,11 +23,12 @@ export function AgeScreen({ onSaved, onBack }: Props) {
   const monthRef = useRef<TextInput>(null);
   const yearRef = useRef<TextInput>(null);
 
-  const complete = parseDateOfBirth(day, month, year) !== null;
-
   function check() {
     const dob = parseDateOfBirth(day, month, year);
-    if (!dob) setError('Check the date.');
+    if (!day || !month || !year) setError('Fill in the day, the month and the year.');
+    else if (year.length < 4) setError('Write the year in full, like 1992.');
+    else if (Number(year) > new Date().getFullYear() || Number(year) < 1900) setError('Check the year.');
+    else if (!dob) setError("That date doesn't exist. Check the day and the month.");
     else setChecking(dob);
   }
 
@@ -85,7 +86,7 @@ export function AgeScreen({ onSaved, onBack }: Props) {
       onBack={onBack}
       backHint="Takes you back to Home"
       footer={
-        <Button label="Continue" variant="primary" disabled={!complete} onPress={check} />
+        <Button label="Continue" variant="primary" onPress={check} />
       }
     >
       <View style={{ gap: space[2] }}>

@@ -183,6 +183,7 @@ export const ludo = { board: 280, token: 14, baseToken: 20, die: 56, pip: 10 } a
 
 // Game mode: the full game screen (docs/design/pages/game-mode.md, tokens.json › gameMode).
 export const gameMode = {
+  boardLabel: 10,
   faceStrip: 56,
   faceStripFolded: 32,
   faceAvatar: 32,

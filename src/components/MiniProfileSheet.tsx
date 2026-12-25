@@ -11,6 +11,8 @@ export type SheetPerson = { id: string; nickname: string; isHost?: boolean };
 type Props = {
   person: SheetPerson | null;
   saved: boolean;
+  // They saved you back: you're friends, and it isn't a secret between the two of you.
+  friend?: boolean;
   onClose: () => void;
   onToggleSave: (person: SheetPerson) => void;
   onBlock: (person: SheetPerson) => void;
@@ -20,7 +22,7 @@ type Props = {
 };
 
 // Tap someone in the room (docs/screens/08-mini-profile.png). Only the nickname is ever shown.
-export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock, onReport, onDanger }: Props) {
+export function MiniProfileSheet({ person, saved, friend = false, onClose, onToggleSave, onBlock, onReport, onDanger }: Props) {
   const colors = useColors();
   if (!person) return null;
   // Three side by side, on the smallest phones too.
@@ -57,7 +59,7 @@ export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock
           style={saved ? { borderWidth: border.selected, borderColor: colors.selectedBorder } : undefined}
         />
         <Text variant="meta" color="textMeta" center>
-          {`It's secret. You only connect if ${person.nickname} saves you too.`}
+          {friend ? `You and ${person.nickname} are friends. Find each other in People.` : `It's secret. Only if ${person.nickname} saves you too do you both find out.`}
         </Text>
       </View>
 

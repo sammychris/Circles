@@ -6,7 +6,7 @@
 // works today: a report reaches the Circles team.
 export const CONTACT_EMAIL: string | null = null;
 
-export const LEGAL_UPDATED = '8 October 2026';
+export const LEGAL_UPDATED = '25 December 2026';
 
 export type LegalSection = { heading: string; paragraphs: string[] };
 export type LegalDoc = { title: string; intro: string; sections: LegalSection[] };
@@ -44,6 +44,7 @@ export const PRIVACY: LegalDoc = {
         'If you share a room link, it carries your nickname, so your friend sees who invited them.',
         'Rooms you schedule and weekly groups you start or join, and reminders you set. Others only ever see how many are going, never who.',
         'Invitations between you and people you saved who saved you too. Only the person invited sees who sent it.',
+        "Times you book with a host, or offer as a host. Only you two can see who booked. If you ask to be told when people are here, that you asked.",
         'If you allow notifications, an address for your phone so we can send you alerts, such as an invitation. It is removed when you log out.',
       ],
     },

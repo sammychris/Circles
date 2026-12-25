@@ -5,6 +5,8 @@ import { size, space } from '../../theme';
 
 type Props = {
   result: string;
+  // How it ended, when the result alone doesn't say ("The market is finished…").
+  why?: string;
   canRestart: boolean;
   onPlayAgain: () => void;
   onBackToTalking: () => void;
@@ -17,12 +19,17 @@ type Props = {
 
 // "Good game." This game's result, and the score while you keep playing. Nothing is kept after the
 // room ends (play.md › Game over; CLAUDE.md: no scores after a room ends).
-export function GameOver({ result, canRestart, onPlayAgain, onBackToTalking, score, fresh }: Props) {
+export function GameOver({ result, why, canRestart, onPlayAgain, onBackToTalking, score, fresh }: Props) {
   return (
     <View style={{ gap: space[2] }} accessibilityLiveRegion="polite">
       <Text variant="heading" center>
         {result}
       </Text>
+      {why ? (
+        <Text variant="body" color="textSoft" center>
+          {why}
+        </Text>
+      ) : null}
       {score ? (
         <Text variant="bodyStrong" color="textSoft" center>
           {score.line}

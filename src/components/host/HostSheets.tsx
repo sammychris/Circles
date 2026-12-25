@@ -19,12 +19,15 @@ function waited(handAt: number, now: number): string {
 export function HandsSheet({
   visible,
   hands,
+  quiet = [],
   onClose,
   onLetIn,
   onNotNow,
 }: {
   visible: boolean;
   hands: Person[];
+  // Here, but not heard yet: so nobody is forgotten.
+  quiet?: Person[];
   onClose: () => void;
   onLetIn: (p: Person) => void;
   onNotNow: (p: Person) => void;
@@ -60,6 +63,11 @@ export function HandsSheet({
           ))}
         </ScrollView>
       )}
+      {quiet.length > 0 ? (
+        <Text variant="body" color="textSoft">
+          {`Not heard yet: ${quiet.map((p) => p.nickname).join(', ')}. Some people only want to listen.`}
+        </Text>
+      ) : null}
     </Sheet>
   );
 }

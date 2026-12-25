@@ -84,6 +84,8 @@ export type TableMessage =
   | { k: 'state'; id: string; state: TableState }
   | { k: 'off'; id: string }
   | { k: 'hello' }
+  // To someone back with a fresh app: what they had put on the table (useTable.ts › KEPT).
+  | { k: 'yours'; item: unknown; state: TableState }
   // To the presenter only: a quiz answer, or the speaker passing their turn.
   | { k: 'answer'; id: string; choice: number }
   | { k: 'pass'; id: string }

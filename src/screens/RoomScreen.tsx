@@ -47,7 +47,7 @@ import { ScoreSheet } from '../games/mode/ScoreSheet';
 import { GAMES } from '../games/registry';
 import { AppealSheet, HandsSheet, HostActionsSheet, REMOVAL_REASONS, RemoveSheet } from '../components/host/HostSheets';
 import { utf8Decode, utf8Encode } from '../rooms/chat';
-import { appealRemoval, endSession, endSupportRoom, hostAction, listSupportRooms, syncSession, tellLeft, type RemovalReason } from '../rooms/api';
+import { appealRemoval, endSession, endSupportRoom, hostAction, listSupportRooms, sendInvitations, syncSession, tellLeft, type RemovalReason } from '../rooms/api';
 import { submitReport } from '../lib/safety';
 import { within, type Danger, type DangerPerson } from '../lib/danger';
 import { QuizBody } from '../components/table/QuizBody';
@@ -59,10 +59,10 @@ import { ScreenBody } from '../components/table/ScreenBody';
 import { WatchBody } from '../components/table/WatchBody';
 import { pickAndUploadPhotos } from '../table/photos';
 import { describeItem, findLink } from '../table/model';
-import { useTable } from '../table/useTable';
+import { finished, useTable, type NewTableItem } from '../table/useTable';
 import { PHOTO_URL_START, WEB_URL } from '../config';
 import { roomLink } from '../lib/links';
-import { mySavedIds, savePerson, unsavePerson } from '../lib/people';
+import { myConnections, mySavedIds, savePerson, unsavePerson } from '../lib/people';
 import { listBlocked, type Blocked } from '../lib/safety';
 import type { RoomInfo, RoomRequest } from '../rooms/api';
 import { askFirst } from '../lib/ask';
@@ -140,6 +140,8 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   // Web only, shown once: browsers may cut the sound when the screen locks (link-first.md › The room).
   const [tabNoteOpen, setTabNoteOpen] = useState(Platform.OS === 'web' && !tabNoteShown);
   const [reportPerson, setReportPerson] = useState<SheetPerson | null>(null);
+  // People who saved you back: friends, not a secret any more.
+  const [friends, setFriends] = useState<Set<string>>(new Set());
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const [chatOpen, setChatOpen] = useState(false);
@@ -179,7 +181,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   // Games only ever in play rooms, never in support rooms (CLAUDE.md, Never list).
   const isPlay = room?.door === 'play';
   const ludo = useLudo(room?.id ?? null, me.id, connected && isPlay, people.map((p) => p.id), status === 'connected', open);
-  const impostor = useImpostor(room?.id ?? null, me.id, connected && isPlay);
+  const impostor = useImpostor(room?.id ?? null, me.id, connected && isPlay, status === 'connected' ? people.map((p) => p.id) : []);
   // The Table: one shared thing in the middle of the room (activities.md).
   const tableItem = useTable(
     voice.publishData,
@@ -214,6 +216,9 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   // A new round starts with the word showing.
   const impostorRoundId = impostor.round?.roundId;
   useEffect(() => setWordHidden(false), [impostorRoundId]);
+  useEffect(() => {
+    if (impostor.failedAt) setToast("The round didn't start. Check that you're online and try again.");
+  }, [impostor.failedAt]);
 
   // --- joining: explain the microphone first, then join ---
   const startJoin = useCallback(() => {
@@ -237,6 +242,9 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         voice.setSilencedList(list.map((b) => b.id));
         setBlockedIds(new Set(list.map((b) => b.id)));
       })
+      .catch(() => {});
+    void myConnections()
+      .then((list) => setFriends(new Set(list.map((f) => f.id))))
       .catch(() => {});
     void mySavedIds()
       .then(setSaved)
@@ -299,6 +307,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     left.current = true;
     setCountdownFrom(null);
     ludo.leaveGame();
+    impostor.leaveGame();
     await goodbye();
     const summary = (await voice.leave()) ?? voice.lastSummary;
     // The server counts who is still there: an empty room's invitations come down, and a one-on-one's
@@ -328,7 +337,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     if (countdown === 0) void leaveRoom();
   }, [countdown, leaveRoom]);
 
-  const moveToAnotherRoom = useCallback(async () => {
+  const moveToAnotherRoom = useCallback(async (game?: Extract<RoomRequest, { kind: 'match' }>['game']) => {
     if (!room || left.current) return;
     // Support rooms: only when there is another one to go to, so nobody ends up outside, alone.
     if (room.door === 'support') {
@@ -342,6 +351,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     left.current = true;
     setCountdownFrom(null);
     ludo.leaveGame();
+    impostor.leaveGame();
     await goodbye();
     await voice.leave();
     onMove({
@@ -349,6 +359,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       door: room.door,
       mood: room.mood,
       excludeRoomId: room.id,
+      ...(game ? { game } : {}),
       ...(room.door === 'learn' && room.language && room.level ? { language: room.language, level: room.level } : {}),
     });
   }, [room, voice, onMove, ludo, goodbye, tell]);
@@ -486,7 +497,13 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         if (wasSaved) await unsavePerson(me.id, person.id);
         else {
           await savePerson(me.id, person);
-          setToast(`Saved. You'll connect if ${person.nickname} saves you too.`);
+          // They had saved you already: now you both know.
+          const list = await myConnections().catch(() => []);
+          setFriends(new Set(list.map((f) => f.id)));
+          if (list.some((f) => f.id === person.id)) {
+            tell('friends', `You and ${person.nickname} are friends now`, "You'll find each other in People.");
+            void publishData('presence', utf8Encode(JSON.stringify({ k: 'friends' })), [person.id]);
+          } else setToast(`Saved. Only if ${person.nickname} saves you too do you both find out.`);
         }
       } catch {
         setSaved((s) => {
@@ -498,7 +515,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         setToast("That didn't save. Check your connection.");
       }
     },
-    [saved, me.id],
+    [saved, me.id, tell, publishData],
   );
 
   // You stop hearing and reading them at once.
@@ -536,6 +553,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   useEffect(() => {
     if (micLive && handUpNow && !handBusy.current) {
       handBusy.current = true;
+      setToast("Your hand is down, because you're talking now.");
       void voice.setHand(false).finally(() => {
         handBusy.current = false;
       });
@@ -560,6 +578,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   useEffect(() => {
     if (gameKey !== ':' && handUpNow && !handBusy.current) {
       handBusy.current = true;
+      setToast('Hands come down while a game is on.');
       void voice.setHand(false).finally(() => {
         handBusy.current = false;
       });
@@ -599,12 +618,25 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     () =>
       onData('presence', (payload, from) => {
         try {
-          if ((JSON.parse(utf8Decode(payload)) as { k?: string }).k === 'bye') byes.current.add(from.id);
+          const msg = JSON.parse(utf8Decode(payload)) as { k?: string; game?: string };
+          if (msg.k === 'bye') byes.current.add(from.id);
+          // They saved you back. Believed only once your own list says so.
+          else if (msg.k === 'friends')
+            void myConnections().then((list) => {
+              setFriends(new Set(list.map((f) => f.id)));
+              if (list.some((f) => f.id === from.id)) tell('friends', `You and ${from.nickname} are friends now`, "You'll find each other in People.");
+            }, () => {});
+          // Someone ended the game for everyone, or is choosing how to play one: said, not silent.
+          else if (msg.k === 'gameover' && typeof msg.game === 'string') setToast(`${from.nickname} ended the game.`);
+          else if (msg.k === 'choosing') {
+            wantedGame.current = undefined;
+            setScoreAsk((mine) => (mine && me.id < from.id ? mine : null));
+          }
         } catch {
           // Not ours.
         }
       }),
-    [onData],
+    [onData, tell, me.id],
   );
   useEffect(() => {
     if (status !== 'connected') return;
@@ -616,8 +648,15 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         ...list.filter((g) => !now.has(g.id) && !went.some((p) => p.id === g.id)),
         ...went.map((p) => ({ id: p.id, nickname: p.nickname, isHost: p.isHost, how: byes.current.has(p.id) ? ('left' as const) : ('lost' as const) })),
       ]);
+    // Said in passing, so nobody talks to an empty seat. In a one-on-one the page itself says it.
+    if (!room?.oneOnOne) {
+      const back = gone.find((g) => now.has(g.id));
+      if (went.length === 1) setToast(byes.current.has(went[0].id) ? `${went[0].nickname} left.` : `${went[0].nickname} lost connection.`);
+      else if (went.length > 1) setToast(`${went.length} people left.`);
+      else if (back) setToast(`${back.nickname} is back.`);
+    }
     now.forEach((_, id) => byes.current.delete(id));
-  }, [people, status, gone]);
+  }, [people, status, gone, room?.oneOnOne]);
   const goneLast = gone[gone.length - 1] ?? null;
   const goneHost = [...gone].reverse().find((g) => g.isHost) ?? null;
 
@@ -864,6 +903,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     if (room?.oneOnOne) void endSession(room.id).catch(() => {});
     // Hands on a game if that's instant, but never holds you in the room for it.
     ludo.leaveGame();
+    impostor.leaveGame();
     await Promise.race([goodbye(), new Promise((done) => setTimeout(done, 300))]);
     await Promise.race([voice.leave().catch(() => null), new Promise((done) => setTimeout(done, 1500))]);
     onLeft(null, true);
@@ -916,7 +956,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       );
       return;
     }
-    if (tableItem.item && !tableItem.canTakeOff) {
+    if (tableItem.item && !tableItem.canTakeOff && !finished(tableItem.item, tableItem.state)) {
       setToast(`${tableItem.item.byName} has something on the table. It's theirs to take off.`);
       return;
     }
@@ -924,7 +964,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   }
 
   function confirmReplace(then: () => void) {
-    if (!tableItem.item) return then();
+    if (!tableItem.item || finished(tableItem.item, tableItem.state)) return then();
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm('Replace what’s on the table?')) then();
       return;
@@ -953,6 +993,11 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
 
   // --- the score for this sitting (src/games/score.ts): asked once, then carried on by Play again ---
   const [scoreAsk, setScoreAsk] = useState<ScoreGame | null>(null);
+  // A game began meanwhile: the question goes away instead of sitting over it.
+  const somethingOn = !!ludo.game && !ludo.game.winner ? ludo.game.id : impostor.round ? impostor.round.gameId : tableItem.item?.kind === 'game' && !finished(tableItem.item, tableItem.state) ? tableItem.item.id : null;
+  useEffect(() => {
+    if (somethingOn) setScoreAsk(null);
+  }, [somethingOn]);
   function startScored(game: ScoreGame, target: number | null) {
     setScoreAsk(null);
     const set = newScore(game, target);
@@ -1028,6 +1073,11 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     // Ludo and Find the Impostor aren't table items, so they're checked as well.
     if (tableItem.item || ludo.game || impostor.round) {
       wantedGame.current = undefined;
+      const on = tableItem.item ? (tableItem.item.kind === 'game' ? tableItem.item.game : null) : ludo.game ? 'ludo' : 'impostor';
+      if (on !== game && request.kind === 'match')
+        tell('wanted', `${wantedGameName(request)} isn't on here`, "People here are doing something else. Stay and join in, or look for another room.", [
+          { label: 'Find another room', onPress: () => void moveToAnotherRoom(game) },
+        ]);
       return;
     }
     if (phase !== 'live') return;
@@ -1041,6 +1091,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     }
     const timer = setTimeout(() => {
       wantedGame.current = undefined;
+      void publishData('presence', utf8Encode(JSON.stringify({ k: 'choosing' })));
       onTablePick(game);
     }, 3500);
     return () => clearTimeout(timer);
@@ -1168,11 +1219,27 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     if ((ludo.game || impostor.round) && tableItem.mine) tableItem.takeOff();
   }, [ludo.game, impostor.round, tableItem.mine, tableItem.takeOff]);
   const { bumped, clearBumped } = tableItem;
+  const putNow = useRef(tableItem);
+  putNow.current = tableItem;
   useEffect(() => {
     if (!bumped) return;
-    setToast('Someone else put something on the table at the same moment.');
     clearBumped();
-  }, [bumped, clearBumped]);
+    const { id: _id, by: _by, byName: _byName, at: _at, ...mine } = bumped;
+    tell('bumped', `${putNow.current.item?.byName ?? 'Someone else'} put something on the table first`, "Yours is kept. Put it on when theirs is off.", [
+      {
+        label: 'Put mine on now',
+        onPress: () => {
+          const t = putNow.current;
+          if (t.item && !t.canTakeOff && !finished(t.item, t.state)) {
+            setToast(`${t.item.byName}'s is still on the table.`);
+            return;
+          }
+          untell('bumped');
+          void t.put(mine as NewTableItem, mine.kind === 'turns' ? { order: peopleNow.current.map((p) => p.id).slice(0, 12), index: 0, startedAt: Date.now(), sentAt: Date.now() } : { index: 0 });
+        },
+      },
+    ]);
+  }, [bumped, clearBumped, tell, untell]);
 
   // Raise hand, except during a game: game seats don't show hands.
   const handButton = (
@@ -1213,9 +1280,18 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   // You just started an invite-only room: the invite sheet opens once, so you can ask your people in.
   const autoInvited = useRef(false);
   useEffect(() => {
-    if (!canInvite || autoInvited.current || request.kind !== 'create' || !request.private) return;
+    if (!canInvite || !room || autoInvited.current || request.kind !== 'create' || !request.private) return;
     autoInvited.current = true;
-    invite();
+    // Opened from a friend's name: they're invited straight away.
+    if (request.invite)
+      void sendInvitations(request.invite, { roomId: room.id }).then(
+        () => tell('invited', 'Invitation sent', "They'll find it in People. You can wait here, or look around: the room stays open while you do."),
+        () => {
+          setToast("The invitation didn't send.");
+          invite();
+        },
+      );
+    else invite();
   });
 
   // --- game mode: a game takes the whole screen (docs/design/pages/game-mode.md) ---
@@ -1228,17 +1304,27 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     connected && isPlay && phase === 'live' && !ludoGame && !impostorRound && tableItem.item?.kind === 'game' ? tableItem.item : null;
   // "That move didn't go through. Try again." under the board, for a few seconds.
   const failedAt = Math.max(tableItem.moveFailedAt, ludo.failedAt);
-  const [failNote, setFailNote] = useState(false);
+  const { beatenAt } = tableItem;
+  const [failNote, setFailNote] = useState<string | null>(null);
   useEffect(() => {
-    if (!failedAt) return;
-    setFailNote(true);
-    const t = setTimeout(() => setFailNote(false), gameMode.moveTimeoutMs);
+    if (!failedAt && !beatenAt) return;
+    setFailNote(beatenAt > failedAt ? 'Someone on your team already moved.' : "That move didn't go through. Try again.");
+    const t = setTimeout(() => setFailNote(null), gameMode.moveTimeoutMs);
     return () => clearTimeout(t);
-  }, [failedAt]);
+  }, [failedAt, beatenAt]);
 
   // Ludo and Find the Impostor: whoever started it looks after it (End game, Play again). When they're
   // not here, one other person does.
   const starterNow = (startedBy: string) => (people.some((p) => p.id === startedBy) ? startedBy : leadOf(everyone));
+  // Ending a game that's still going ends it for everyone, so it asks first, and the others are told who did.
+  const endForAll = (over: boolean, end: () => void, name: string) => () => {
+    const go = () => {
+      if (!over) void publishData('presence', utf8Encode(JSON.stringify({ k: 'gameover', game: name })));
+      end();
+    };
+    if (over) return go();
+    askFirst('End the game?', 'It stops for everyone in the room.', 'End it', go, 'Keep playing');
+  };
   let gameView: ReactNode = null;
   let exit: GameModeEnv['exit'] = null;
   if (ludoGame) {
@@ -1246,7 +1332,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     const starter = starterNow(ludoGame.startedBy) === me.id;
     exit =
       starter
-        ? { label: 'End game', onPress: ludo.endGame }
+        ? { label: 'End game', onPress: endForAll(!!ludoGame.winner, ludo.endGame, 'Ludo') }
         : playing
           ? { label: 'Leave game', onPress: () => { ludo.leaveGame(); setSteppedOut(ludoGame.id); } }
           : { label: 'Stop watching', onPress: () => setSteppedOut(ludoGame.id) };
@@ -1275,8 +1361,13 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     const starter = starterNow(impostorRound.startedBy) === me.id;
     exit =
       starter
-        ? { label: 'End game', onPress: impostor.endGame }
-        : { label: impostor.playing ? 'Leave game' : 'Stop watching', onPress: () => setSteppedOut(impostorRound.gameId) };
+        ? { label: 'End game', onPress: endForAll(impostorRound.number >= ROUNDS_PER_GAME && !!impostor.outcome, impostor.endGame, 'Find the Impostor') }
+        : { label: impostor.playing ? 'Leave game' : 'Stop watching',
+            onPress: () => {
+              impostor.leaveGame();
+              setSteppedOut(impostorRound.gameId);
+            },
+          };
     gameView = (
       <ImpostorTable
         round={impostorRound}
@@ -1285,12 +1376,16 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         people={people}
         playing={impostor.playing}
         card={impostor.card}
+        cardFailed={impostor.cardFailed}
+        onRetryCard={impostor.retryCard}
         hidden={wordHidden}
         onShowWord={() => setWordHidden(false)}
         onHideWord={() => setWordHidden(true)}
         myVote={impostor.myVote}
         outcome={impostor.outcome}
         onVote={(id) => void impostor.castVote(id)}
+        onDone={impostor.imDone}
+        found={impostor.found}
         onNextRound={() => (people.length < IMPOSTOR_MIN ? impostorTooFew() : impostor.nextRound(everyone))}
         onPlayAgain={() => (people.length < IMPOSTOR_MIN ? impostorTooFew() : impostor.startGame(everyone))}
         starter={starter}
@@ -1301,7 +1396,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   } else if (tableGame) {
     const where = tableGameStatus(tableGame.game, tableItem.state.g, me.id);
     exit = tableItem.canTakeOff
-      ? { label: 'End game', onPress: tableItem.takeOff }
+      ? { label: 'End game', onPress: endForAll(finished(tableGame, tableItem.state), tableItem.takeOff, GAME_TITLE[tableGame.game]) }
       : where === 'playing'
         ? { label: 'Leave game', onPress: tableItem.leaveGame }
         : { label: where === 'watching' ? 'Stop watching' : 'Close', onPress: tableItem.hideItem };
@@ -1428,7 +1523,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     onLeaveRoom: () => void leaveRoom(),
     onDanger: () => pressDanger({}),
     reconnecting: status === 'reconnecting',
-    note: failNote ? "That move didn't go through. Try again." : null,
+    note: failNote,
     above: (
       <>
         {bars}
@@ -1474,6 +1569,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       <MiniProfileSheet
         person={profile}
         saved={!!profile && saved.has(profile.id)}
+        friend={!!profile && friends.has(profile.id)}
         onClose={() => {
           setProfile(null);
           if (profileFromChat) {
@@ -1563,6 +1659,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       <HandsSheet
         visible={handsOpen}
         hands={hands}
+        quiet={others.filter((p) => !p.isHost && !p.spoke && !p.handUp)}
         onClose={() => setHandsOpen(false)}
         onLetIn={(p) => void doHost(p, 'letin')}
         onNotNow={(p) => void doHost(p, 'notnow')}
@@ -1736,6 +1833,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         onClose={() => setChatOpen(false)}
         pausedReason={chatPaused}
         onSend={voice.sendChat}
+        onTakeBack={voice.takeBack}
         onPerson={(p) => {
           setChatOpen(false);
           setProfileFromChat(true);
@@ -2147,7 +2245,7 @@ function MiniRoomBar({
             {title}
           </Text>
           <Text variant="meta" color="textSoft" numberOfLines={1}>
-            {`${here} here · ${live ? "You're live" : mic === 'muted' ? "You're muted" : 'Mic off'}`}
+            {`${here} here · ${live ? "You're live" : mic === 'away' ? 'Reconnecting' : mic === 'muted' ? "You're muted" : 'Mic off'}`}
           </Text>
         </View>
         <ChevronUp size={size.icon} color={colors.textSoft} strokeWidth={size.iconStroke} />

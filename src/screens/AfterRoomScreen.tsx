@@ -12,7 +12,7 @@ import { FilterChip } from '../components/FilterChip';
 import { ReportSheet } from '../components/ReportSheet';
 import { Text } from '../components/Text';
 import { Toast } from '../components/Toast';
-import { mySavedIds, savePerson, thankPerson, unsavePerson, unthankPerson } from '../lib/people';
+import { myConnections, mySavedIds, savePerson, thankPerson, unsavePerson, unthankPerson } from '../lib/people';
 import { OpenSessionCard, useOpenSession } from '../components/support/OpenSession';
 import { BookTimeSheet } from '../components/support/HostTimes';
 import { rateSession } from '../support/api';
@@ -75,6 +75,8 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone, onE
   const [helpOpen, setHelpOpen] = useState(false);
   const [toBlock, setToBlock] = useState<Blocked | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Both saved each other: they're friends now.
+  const [friends, setFriends] = useState<Set<string>>(new Set());
   const [rating, setRating] = useState<number | null>(null);
   const [helpful, setHelpful] = useState<boolean | null>(null);
   const [rated, setRated] = useState(false);
@@ -82,6 +84,9 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone, onE
   useEffect(() => {
     void mySavedIds()
       .then(setSaved)
+      .catch(() => {});
+    void myConnections()
+      .then((list) => setFriends(new Set(list.map((c) => c.id))))
       .catch(() => {});
   }, []);
 
@@ -101,6 +106,15 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone, onE
     } catch {
       setSaved((s) => flip(s, p.id));
       setToast("That didn't save. Check your connection.");
+      return;
+    }
+    // They may have saved you already: then you're friends from this moment.
+    try {
+      const now = new Set((await myConnections()).map((c) => c.id));
+      if (!was && now.has(p.id) && !friends.has(p.id)) setToast(`You and ${p.nickname} saved each other. You're friends now.`);
+      setFriends(now);
+    } catch {
+      // It shows in People anyway.
     }
   }
 
@@ -204,7 +218,7 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone, onE
                       {p.nickname}
                     </Text>
                     <Text variant="meta" color={isThanked ? 'emberText' : 'textSoft'}>
-                      {isThanked ? 'Thank-you sent' : role(p)}
+                      {isThanked ? 'Thank-you sent' : friends.has(p.id) ? 'Your friend' : role(p)}
                     </Text>
                   </View>
                   <Pressable

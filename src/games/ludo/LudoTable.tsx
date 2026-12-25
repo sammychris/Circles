@@ -74,7 +74,7 @@ function Die({ value, rolling, pulse }: { value: number | null; rolling: boolean
   return (
     <Animated.View
       accessible
-      accessibilityLabel={rolling ? 'Rolling the dice' : value ? `Dice shows ${value}` : 'Dice not rolled yet'}
+      accessibilityLabel={rolling ? 'Rolling the dice' : value ? `The last roll was ${value}` : 'Dice not rolled yet'}
       accessibilityLiveRegion="polite"
       style={{
         width: gameMode.die,
@@ -362,18 +362,19 @@ export function LudoTable({
 
   // Someone else on the table rolled: everyone hears the rattle and sees a short tumble.
   const [othersRoll, setOthersRoll] = useState(false);
-  const lastDice = useRef(state.dice);
+  const rolledAt = state.rolled?.seq ?? 0;
+  const lastRoll = useRef(rolledAt);
   useEffect(() => {
-    const before = lastDice.current;
-    lastDice.current = state.dice;
-    if (state.dice === null || before !== null || rollingSince !== null) return;
+    const before = lastRoll.current;
+    lastRoll.current = rolledAt;
+    if (rolledAt === 0 || before === rolledAt || rollingSince !== null) return;
     playSound('dice');
     setOthersRoll(true);
     const t = setTimeout(() => setOthersRoll(false), gameMode.diceMinMs);
     return () => clearTimeout(t);
-    // Only when the dice changes.
+    // Only when the dice is rolled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.dice]);
+  }, [rolledAt]);
 
   // The roll arrived: the dice settles, after at least 600 ms of tumbling.
   const seq = useRef(state.seq);
@@ -434,7 +435,7 @@ export function LudoTable({
         ) : (
           <View style={{ gap: space[2] }}>
             <View style={{ flexDirection: 'row', gap: space[4], alignItems: 'center' }}>
-              <Die value={state.dice} rolling={rollingSince !== null || othersRoll} pulse={myTurn && state.dice === null} />
+              <Die value={state.dice ?? state.rolled?.value ?? null} rolling={rollingSince !== null || othersRoll} pulse={myTurn && state.dice === null} />
               <View style={{ flex: 1, gap: space[1] }}>
                 <Text variant="bodyStrong" numberOfLines={2}>
                   {state.last}

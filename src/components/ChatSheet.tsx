@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowUp, X } from 'lucide-react-native';
-import { CHAT_MAX, type ChatMessage } from '../rooms/chat';
+import { CHAT_MAX, looksLikePhone, type ChatMessage } from '../rooms/chat';
 import { border, fonts, opacity, radius, rules, sheetHandle, size, space, type, useColors } from '../theme';
+import { Button } from './Button';
 import { Text } from './Text';
 
 type Props = {
@@ -13,13 +14,14 @@ type Props = {
   pausedReason: string | null;
   onClose: () => void;
   onSend: (text: string) => Promise<'sent' | 'empty' | 'tooFast' | 'failed'>;
+  onTakeBack: (key: string) => Promise<boolean>;
   // Tapping a name opens save, block and report for that person.
   onPerson: (person: { id: string; nickname: string }) => void;
 };
 
 // Room chat in a bottom sheet (design direction › Bottom sheet). Text only: no photos, no links that
 // open, nothing kept after the room.
-export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, onPerson }: Props) {
+export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, onTakeBack, onPerson }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
@@ -48,8 +50,15 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
     if (visible && atBottom.current) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 0);
   }, [visible, messages.length]);
 
-  const send = async () => {
-    if (sending) return;
+  // A phone number is asked about first: everyone in the room would see it, and it can't be unseen.
+  const [phone, setPhone] = useState(false);
+  const send = async (sure = false) => {
+    if (sending || draft.trim().length === 0) return;
+    if (!sure && looksLikePhone(draft)) {
+      setPhone(true);
+      return;
+    }
+    setPhone(false);
     setSending(true);
     const result = await onSend(draft);
     setSending(false);
@@ -122,7 +131,7 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
           >
             {messages.length === 0 ? (
               <Text variant="body" color="textSoft">
-                No messages yet. Say hello. Chat is gone when the room ends.
+                Nothing since you came in. Say hello. Chat isn't kept anywhere, so earlier messages don't show.
               </Text>
             ) : (
               messages.map((m) => (
@@ -144,6 +153,23 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
                   <Text variant="body" color="textSoft" selectable>
                     {m.text}
                   </Text>
+                  {m.mine && m.key ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Take back "${m.text}"`}
+                      onPress={() =>
+                        void onTakeBack(m.key as string).then((ok) =>
+                          setNote(ok ? 'Taken back. Someone may have read it already.' : "That didn't work. Check your connection."),
+                        )
+                      }
+                      hitSlop={space[2]}
+                      style={{ alignSelf: 'flex-start', minHeight: size.iconButton20 + space[2], justifyContent: 'center' }}
+                    >
+                      <Text variant="tiny" color="textMeta" style={{ textDecorationLine: 'underline' }}>
+                        Take back
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ))
             )}
@@ -155,6 +181,19 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
             </Text>
           ) : null}
 
+          {phone ? (
+            <View accessibilityLiveRegion="polite" style={{ gap: space[3], backgroundColor: colors.raised, borderRadius: radius.small, padding: space[4] }}>
+              <Text variant="bodyStrong">That looks like a phone number</Text>
+              <Text variant="meta" color="textSoft">
+                Everyone in this room will see it, and could keep it. You can stay friends here without it: save each other after the room.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: space[3] }}>
+                <Button label="Don't send" onPress={() => setPhone(false)} style={{ flex: 1 }} />
+                <Button label="Send anyway" variant="quiet" onPress={() => void send(true)} style={{ flex: 1 }} />
+              </View>
+            </View>
+          ) : null}
+
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space[3] }}>
             <TextInput
               accessibilityLabel="Write a message"
@@ -164,7 +203,17 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
               maxFontSizeMultiplier={rules.maxTextScale}
               editable={!paused}
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(t) => {
+                setDraft(t);
+                setPhone(false);
+              }}
+              // On a computer, Enter sends and Shift+Enter starts a new line.
+              onKeyPress={(e) => {
+                const key = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean };
+                if (Platform.OS !== 'web' || key.key !== 'Enter' || key.shiftKey || key.isComposing) return;
+                e.preventDefault();
+                void send();
+              }}
               maxLength={CHAT_MAX}
               multiline
               numberOfLines={1}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Check } from 'lucide-react-native';
+import { ErrorLine } from '../components/ErrorLine';
 import { Button } from '../components/Button';
 import { RadioRow } from '../components/Choice';
 import { DoorLayout } from '../components/DoorLayout';
@@ -62,13 +63,18 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
 
   const toggle = (list: string[], set: (l: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const pro = kind === 'professional';
-  const formOk =
-    intro.trim().length >= 10 &&
-    intro.trim().length <= INTRO_MAX &&
-    why.trim().length >= 10 &&
-    topics.length > 0 &&
-    languages.length > 0 &&
-    (!pro || (fullName.trim().length >= 3 && credential.trim().length >= 2 && issuingBody.trim().length >= 2 && licence.trim().length >= 2));
+  // What's still missing, in words, so the button never sits there grey without a reason.
+  const missing = [
+    pro && fullName.trim().length < 3 ? 'your full name' : null,
+    pro && credential.trim().length < 2 ? 'your qualification' : null,
+    pro && issuingBody.trim().length < 2 ? 'who licensed you' : null,
+    pro && licence.trim().length < 2 ? 'your licence number' : null,
+    intro.trim().length < 10 || intro.trim().length > INTRO_MAX ? 'a short intro' : null,
+    topics.length === 0 ? 'a topic' : null,
+    languages.length === 0 ? 'a language' : null,
+    why.trim().length < 10 ? 'why you want to host' : null,
+  ].filter((x): x is string => x !== null);
+  const [showMissing, setShowMissing] = useState(false);
   const allRight = answers.every((a, i) => a === QUIZ[i].answer);
 
   const send = async () => {
@@ -136,12 +142,14 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
         onBack={again ? onClose : () => setStep('intro')}
         backLabel="Back"
         footer={
-          <Button
-            label={again ? 'Next: the host agreement' : 'Next: training'}
-            variant="primary"
-            disabled={!formOk}
-            onPress={() => setStep(again ? 'agree' : 'training')}
-          />
+          <>
+            {showMissing && missing.length > 0 ? <ErrorLine message={`Still needed: ${missing.join(', ')}.`} /> : null}
+            <Button
+              label={again ? 'Next: the host agreement' : 'Next: training'}
+              variant="primary"
+              onPress={() => (missing.length > 0 ? setShowMissing(true) : setStep(again ? 'agree' : 'training'))}
+            />
+          </>
         }
       >
         {again ? (

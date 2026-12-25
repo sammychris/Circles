@@ -26,6 +26,8 @@ export type LudoState = {
   tokens: Record<Team, number[]>;
   turn: Team;
   dice: number | null; // rolled and waiting for a move
+  // The last roll, so everyone sees it even when it couldn't be used.
+  rolled?: { value: number; seq: number };
   sixes: number; // sixes in a row this turn
   winner: Team | null;
   seq: number; // how many actions have been applied; an action must carry the current seq
@@ -171,11 +173,12 @@ function play(state: LudoState, action: LudoAction): LudoState {
     const value = Math.floor(action.value);
     if (value < 1 || value > 6) return state;
     const seq = state.seq + 1;
+    const rolled0 = { ...state, rolled: { value, seq } };
     const sixes = value === 6 ? state.sixes + 1 : 0;
     if (sixes === 3) {
-      return { ...nextTurn(state, `${name} rolled three 6s in a row, so it's ${TEAM_NAME[other(state.turn)]}'s turn.`), seq };
+      return { ...nextTurn(rolled0, `${name} rolled three 6s in a row, so it's ${TEAM_NAME[other(state.turn)]}'s turn.`), seq };
     }
-    const rolled = { ...state, dice: value, sixes, seq };
+    const rolled = { ...rolled0, dice: value, sixes, seq };
     if (movableTokens(rolled).length === 0) {
       return { ...nextTurn(rolled, `${name} rolled a ${value}. No moves, so it's ${TEAM_NAME[other(state.turn)]}'s turn.`), seq };
     }
@@ -252,16 +255,16 @@ export const HOME_COLUMN: Record<Team, [number, number][]> = {
 // The four waiting spots inside each base.
 export const BASE_CELLS: Record<Team, [number, number][]> = {
   sun: [
-    [2, 2],
-    [4, 2],
-    [2, 4],
-    [4, 4],
+    [1.5, 1.5],
+    [3.5, 1.5],
+    [1.5, 3.5],
+    [3.5, 3.5],
   ],
   sky: [
-    [10, 10],
-    [12, 10],
-    [10, 12],
-    [12, 12],
+    [10.5, 10.5],
+    [12.5, 10.5],
+    [10.5, 12.5],
+    [12.5, 12.5],
   ],
 };
 

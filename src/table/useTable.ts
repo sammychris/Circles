@@ -37,6 +37,8 @@ const HELLO_RETRY_MS = [3000, 8000];
 const ANSWER_EVERY_MS = 4000;
 // A move the starter's phone hasn't confirmed by then slides back (game-mode.md › Instant moves).
 const MOVE_TIMEOUT_MS = gameMode.moveTimeoutMs;
+// Someone whose phone dropped keeps what they put on the table this long, for when they're back.
+const ITEM_KEPT_MS = 120_000;
 
 // What this phone expects a move to do, shown straight away while the starter's phone checks it.
 export type MoveGuess = { g?: unknown; secret?: unknown };
@@ -49,6 +51,17 @@ function newId(): string {
 function onLocalClock(st: TableState, receivedAt: number): TableState {
   if (st.startedAt === undefined || st.sentAt === undefined) return st;
   return { ...st, startedAt: receivedAt - Math.max(0, st.sentAt - st.startedAt) };
+}
+
+// What stays on the table while its owner's phone is away (a video or a shared screen needs them there,
+// and a quiz's answers are only on their phone).
+const KEPT = new Set<TableItem['kind']>(['note', 'photos', 'words', 'turns']);
+
+// A game that's over: it can stay on a phone for a look, but anyone can put something new on.
+export function finished(item: TableItem | null, state: TableState): boolean {
+  if (!item || item.kind !== 'game') return false;
+  const g = (state.g ?? {}) as { winner?: unknown; phase?: unknown };
+  return !!g.winner || g.phase === 'over';
 }
 
 function putMessage(current: TableItem, st: TableState): TableMessage {
@@ -80,7 +93,7 @@ export function useTable(
   const [item, setItemState] = useState<TableItem | null>(null);
   const [state, setStateState] = useState<TableState>({ seq: 0 });
   // Set when someone else's item took the table while you were putting yours on.
-  const [bumped, setBumped] = useState(false);
+  const [bumped, setBumped] = useState<TableItem | null>(null);
   // Refs change together with state, so a message arriving in the same moment sees the latest.
   const itemRef = useRef<TableItem | null>(null);
   const stateRef = useRef<TableState>({ seq: 0 });
@@ -146,6 +159,8 @@ export function useTable(
   }, []);
   // When a move last didn't go through, for "That move didn't go through. Try again."
   const [moveFailedAt, setMoveFailedAt] = useState(0);
+  // ... because someone on your team had already moved.
+  const [beatenAt, setBeatenAt] = useState(0);
   // The game on the table ended because the person who started it left the room.
   const [endedBy, setEndedBy] = useState<{ name: string; game: GameId } | null>(null);
 
@@ -170,6 +185,9 @@ export function useTable(
       const current = itemRef.current;
       if (msg.k === 'hello') {
         const last = answered.current.get(from.id) ?? 0;
+        // Someone is back with a fresh app and no longer has what they put on the table: one of us gives it back.
+        if (current && current.by === from.id && KEPT.has(current.kind) && leadOf(peopleRef.current.filter((id) => id !== from.id)) === me.id)
+          void send({ k: 'yours', item: itemToWire(current), state: stateRef.current }, [from.id]);
         if (current && current.by === me.id && now - last > ANSWER_EVERY_MS) {
           answered.current.set(from.id, now);
           void send(putMessage(current, stateRef.current), [from.id]);
@@ -182,6 +200,15 @@ export function useTable(
               void send({ k: 'backup', id: current.id, full: fullGame.current, sentAt: now }, [from.id]);
           }
         }
+      } else if (msg.k === 'yours') {
+        // Your own note, back from someone who still had it. Only when your table is empty.
+        if (current) return;
+        const back = acceptItem(msg.item, { id: me.id, nickname: me.nickname }, door, photoUrlStart, now);
+        if (!back || !KEPT.has(back.kind)) return;
+        const st = onLocalClock(cleanState(msg.state, back.kind, back.kind === 'photos' ? back.photos.length : 0) ?? { seq: 0 }, now);
+        setItem(back);
+        setState({ ...st, seq: st.seq + 1 });
+        void send(putMessage(back, stateRef.current));
       } else if (msg.k === 'put') {
         const incoming = acceptItem(msg.item, from, door, photoUrlStart, now);
         if (!incoming) return;
@@ -200,8 +227,9 @@ export function useTable(
           }
           // Settled: if this phone goes too, the one it names as next takes over.
           named.current = null;
-        } else if (!keepsTable(current, incoming)) return;
-        if (current && current.by === me.id && current.id !== incoming.id) setBumped(true);
+        } else if (!finished(current, stateRef.current) && !keepsTable(current, incoming)) return;
+        // Yours lost the table by a moment: kept, so it can go on next.
+        if (current && current.by === me.id && current.id !== incoming.id && current.kind !== 'game' && now - current.at < 10_000) setBumped(current);
         // Something new is on the table: an old "the game ended" note no longer applies.
         setEndedBy(null);
         const photoCount = incoming.kind === 'photos' ? incoming.photos.length : 0;
@@ -251,8 +279,8 @@ export function useTable(
         // The starter's answer to your move: played, or not (it slides back).
         if (!current || current.kind !== 'game' || current.id !== msg.id || current.by !== from.id || !guessRef.current) return;
         if (guessTimer.current) clearTimeout(guessTimer.current);
+        if (msg.ok !== true) (stateRef.current.seq > guessRef.current.seq ? setBeatenAt : setMoveFailedAt)(now);
         setGuess(null);
-        if (msg.ok !== true) setMoveFailedAt(now);
       } else if (msg.k === 'secret') {
         // Only ever believed from the starter of the game on the table.
         if (current && current.kind === 'game' && current.id === msg.id && current.by === from.id) setMySecret({ id: msg.id, data: msg.data });
@@ -336,7 +364,11 @@ export function useTable(
       setItem(null);
       setState({ seq: 0 });
     };
-    if (current.kind !== 'game') return close();
+    if (current.kind !== 'game') {
+      if (!KEPT.has(current.kind)) return close();
+      const kept = setTimeout(close, ITEM_KEPT_MS);
+      return () => clearTimeout(kept);
+    }
     const wanted = named.current?.id === current.id ? named.current.to : stateRef.current.heir;
     // Whoever was next has gone too: where everyone has the whole game, anyone can carry it on.
     const next = wanted && here.includes(wanted) ? wanted : GAMES[current.game]?.open ? leadOf(here) : null;
@@ -360,9 +392,10 @@ export function useTable(
   const put = useCallback(
     async (fresh: NewTableItem, firstState: Omit<TableState, 'seq'> = {}) => {
       const current = itemRef.current;
-      if (current && current.by !== me.id) {
+      // A finished game still showing on some phones doesn't hold the table.
+      if (current && current.by !== me.id && !finished(current, stateRef.current)) {
         if (!iAmHostRef.current) {
-          setBumped(true);
+          if (fresh.kind !== 'game') setBumped({ ...fresh, id: newId(), by: me.id, byName: me.nickname, at: Date.now() } as TableItem);
           return false;
         }
         await send({ k: 'off', id: current.id });
@@ -373,7 +406,7 @@ export function useTable(
       setAnsweredCount(0);
       setEndedBy(null);
       setMyAnswer(null);
-      setBumped(false);
+      setBumped(null);
       heir.current = undefined;
       fullGame.current = null;
       setItem(next);
@@ -534,6 +567,11 @@ export function useTable(
   // Leaving the room on purpose: your seat isn't kept, and a game this phone runs goes to the next one.
   const sayGoodbye = useCallback(async () => {
     const current = itemRef.current;
+    // Leaving on purpose takes your note with you; only a dropped phone keeps its place.
+    if (current && current.kind !== 'game' && current.by === me.id) {
+      await send({ k: 'off', id: current.id });
+      await arrive();
+    }
     if (!current || current.kind !== 'game') return;
     const engine = GAMES[current.game];
     if (current.by !== me.id) {
@@ -675,7 +713,7 @@ export function useTable(
 
   const shown = item && item.id !== hiddenId ? item : null;
   const mine = !!shown && shown.by === me.id;
-  const clearBumped = useCallback(() => setBumped(false), []);
+  const clearBumped = useCallback(() => setBumped(null), []);
   const clearEnded = useCallback(() => setEndedBy(null), []);
   // Back to a game you stepped out of (Stop watching, or a game that's over).
   const unhide = useCallback(() => setHiddenId(null), [setHiddenId]);
@@ -688,6 +726,7 @@ export function useTable(
     // Your move is on its way to the starter's phone: nothing else can be played until it answers.
     movePending: !!myGuess,
     moveFailedAt,
+    beatenAt,
     endedBy,
     clearEnded,
     // A game still on the table that this phone stepped out of.

@@ -91,3 +91,17 @@ describe('whot', () => {
     expect(left.turnAt).toBeGreaterThan(0);
   });
 });
+
+describe('whot words and endings', () => {
+  it('says "crosses", not "crosss"', () => {
+    const g = base({ a: ['whot-20', 'star-1'], b: ['cross-1'] }, 'circle-7');
+    expect(whot.apply(g, { type: 'play', card: 'whot-20', shape: 'cross' }, 'a', 5)!.last).toBe('Ada wants crosses');
+  });
+
+  it('calls it a draw when the market finishes and the lowest hands are level', () => {
+    const g = base({ a: ['star-1', 'star-2'], b: ['cross-1'], c: ['square-1'] }, 'circle-9', []);
+    const next = whot.apply(g, { type: 'market' }, 'a', 5)!;
+    expect(next.winner).toBe('draw');
+    expect(next.last).toBe('The market is finished. Bayo and Chi are level with 1 card each');
+  });
+});

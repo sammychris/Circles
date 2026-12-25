@@ -92,3 +92,18 @@ describe('draughts', () => {
     expect(draughts.join!({ ...draughts.setup(['a', 'b'], 'a', fixed), winner: 'sky' }, 'c')).toBeNull();
   });
 });
+
+describe('the last move', () => {
+  it('is kept for the board, from where a run of jumps began', () => {
+    const cells = Array(64).fill('.');
+    cells[at(6, 1)] = 'u';
+    cells[at(5, 2)] = 'k';
+    cells[at(3, 4)] = 'k';
+    cells[at(0, 1)] = 'k';
+    const g = { ...draughts.setup(['a', 'b'], 'a', fixed), teams: { sun: ['a'], sky: ['b'] }, board: cells.join('') };
+    const one = draughts.apply(g, { from: at(6, 1), to: at(4, 3) }, 'a', 0)!;
+    expect(one.chain).toBe(at(4, 3));
+    const two = draughts.apply(one, { from: at(4, 3), to: at(2, 5) }, 'a', 0)!;
+    expect(two.lastMove).toEqual({ from: at(6, 1), to: at(2, 5) });
+  });
+});
