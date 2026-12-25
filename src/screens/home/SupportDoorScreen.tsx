@@ -308,7 +308,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSave
             ) : null}
             {open ? (
               <>
-                <Button label="Come in" variant="primary" onPress={() => onEnter({ kind: 'match', door: 'support', mood: null })} />
+                <Button label="Come in" variant={status?.needsHost ? 'quiet' : 'primary'} onPress={() => onEnter({ kind: 'match', door: 'support', mood: null })} />
                 <Text variant="meta" color="textMeta" center>
                   {status?.needsHost ? 'You go into the room that needs a host.' : status?.iAmHost && !status.hostInRoom ? "You're a host, so you'll open a room." : 'Join and listen first. Your mic starts off.'}
                 </Text>

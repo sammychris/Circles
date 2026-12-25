@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { border, radius, size, space, useColors } from '../theme';
 import { Button } from './Button';
+import { TableAction } from './TableAction';
 import { Text } from './Text';
 
 export type NoticeAction = { label: string; onPress: () => void; primary?: boolean; loading?: boolean };
@@ -63,9 +64,16 @@ export function Notice({
       </View>
       {actions.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[3], paddingRight: onClose ? space[3] : 0 }}>
-          {actions.map((a) => (
-            <Button key={a.label} label={a.label} variant={a.primary ? 'primary' : 'secondary'} loading={a.loading} onPress={a.onPress} style={{ flexGrow: 1 }} />
-          ))}
+          {/* Never ember: in a room, that's the mic's alone. */}
+          {actions.map((a) =>
+            a.primary ? (
+              <View key={a.label} style={{ flexGrow: 1 }}>
+                <TableAction label={a.label} disabled={a.loading} onPress={a.onPress} />
+              </View>
+            ) : (
+              <Button key={a.label} label={a.label} loading={a.loading} onPress={a.onPress} style={{ flexGrow: 1 }} />
+            ),
+          )}
         </View>
       ) : null}
     </View>

@@ -126,7 +126,7 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
   const answered = useRef(false);
 
   const scroll = useRef<ScrollView>(null);
-  const missing = [error, levelError, whoError].filter(Boolean).join(' ');
+  const missing = [error, whenError, levelError, whoError].filter(Boolean).join(' ');
 
   const start = () => {
     const problem = titleProblem(title);
@@ -139,6 +139,8 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
     if (problem) scroll.current?.scrollTo({ y: 0, animated: true });
     if (problem || inviteOnly === null || needsLevel) return;
     if (when !== 'now') {
+      // The day and time are near the top.
+      if (when === 'weekly' && weekDays.length === 0) scroll.current?.scrollTo({ y: 0, animated: true });
       if (!busy) void schedule(cleanName);
       return;
     }

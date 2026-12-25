@@ -1,7 +1,26 @@
 # Circles: what's next
 
 The to-do list for the next Claude Code session. Read it after `docs/PROGRESS.md`.
-Last updated 2026-12-24.
+Last updated 2026-12-25.
+
+---
+
+## 00000. Waiting to go live: everything from both tests, as one version (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` parts 23, 24 and 25, on the branch `claude/fix-the-rest`. It holds the 11 main fixes and the danger button too, so **only this branch is merged**. Nothing is live until Sammy says yes. In this order:
+
+1. **Database:** `npx supabase db push`. Four new files: `20261020000000_login_tries.sql`, `20261021000000_danger_alerts.sql`, `20261022000000_sessions_and_nights.sql`, `20261023000000_impostor_turns.sql`. They only add, and can run twice.
+2. **Who gets danger alerts:** the one row in 0000 below, step 2.
+3. **Room server:** `npx supabase functions deploy livekit-token --use-api`.
+4. **App, straight after:** `npx expo export --platform web` and `npx eas-cli deploy --prod`, then `npx eas-cli update --channel preview --environment development --message "Fixes from both tests"`. No new build is needed.
+
+**Between steps 3 and 4** older apps keep working, except that changing a password says it didn't work: the new server asks for the present one. People in one room should have the same version, or a game can still end when its starter leaves.
+
+**To undo:** republish the previous app update and web deployment, and deploy the previous room server. The new tables can stay.
+
+**Then check on two real phones:** voice after a dropped call, a danger alert, a "someone's here" alert, a booked-time reminder, Android's Back button.
+
+**Waiting for Sammy:** the game rule questions, whether to open with listeners or therapists, free or paid, and a checked crisis line.
 
 ---
 
@@ -35,7 +54,7 @@ What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy s
 **Then check on two real phones:** voice in a room, Android's Back button in a room, a game when its starter leaves, and a long pop-up.
 
 **Left on purpose:**
-- The 23 smaller faults and the game rule questions in the test report.
+- The game rule questions in the test report. (The 23 smaller faults are done: part 25.)
 - Whether the Mafia narrator's mic should stay on at night.
 - `login_failures` (the old table) can be dropped once the new room server has run for a while.
 - Draughts and Chess play a random allowed move when time runs out, not a good one.
@@ -46,7 +65,7 @@ What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy s
 
 Built to CIRCLES_INTENT.md › Support and docs/support-section-spec.md. Database (`20261015000000_support_hosts.sql`) and room server are **live**; the app part reaches phones with `npx expo start` (live mode) or the usual update.
 
-**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer and a 2-minute note → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, alerts the team, part 24).
+**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer (part 25) → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, alerts the team, part 24).
 
 **Sammy's steps:**
 1. **Review host applications:** Supabase › Table editor › `host_applications`. Read the row (professionals: check the licence number with the body named). Set `status` to `approved`, `needs_changes` (write `review_note`) or `rejected`, and save. Approved = a host straight away.
@@ -56,7 +75,7 @@ Built to CIRCLES_INTENT.md › Support and docs/support-section-spec.md. Databas
 
 5. **Messages from Help & contact** land in Supabase › Table editor › `feedback` (problems, questions, ideas). Old nicknames are in `nickname_history`.
 
-**Not built yet:** payments, payouts and refunds; scheduled support rooms ("Coming up"); the server ending a one-on-one at its time (the phones do it); phone-number checks for hosts (costs money per text).
+**Not built yet:** payments, payouts and refunds; phone-number checks for hosts (costs money per text).
 
 ---
 
@@ -67,11 +86,11 @@ Claude clicked through the whole app in Chrome at phone size (Playwright, two te
 **Built:** log in with nickname and password, email only for a forgotten password (`docs/BUILD_NOTES.md` part 22). Waiting for Sammy's 4 Supabase steps there; then Claude tests it in the browser, then the app update.
 
 **Found, not fixed yet:**
-1. **Play now and Find my room skip rooms people started** (`pickRoom` in the room server: `if (room.custom) return false`). With few users, two people end up alone in separate rooms. Proposed: fill started rooms marked Anyone too.
+1. ~~**Play now and Find my room skip rooms people started.**~~ Fixed (2026-12-25): rooms marked Anyone are filled first.
 2. **Lag:** a Ludo dice roll takes about 1.2 s to show on both phones even on fast internet. Every move goes to Supabase and back (about 270 ms each way from Sammy's computer), plus a 0.6 s dice animation. Worse on mobile data.
 3. **Joining a room takes 5 to 6 seconds.**
 4. ~~**Log out and Delete my account do nothing in the browser.**~~ Fixed; Cancel and End this group too (2026-12-24).
-5. **Start a room:** "Who can join?" has nothing picked; it should start on Anyone.
+5. **Start a room:** "Who can join?" has nothing picked. The button now says so and goes there (2026-12-25).
 
 **Sammy's requests, to talk over before building:**
 - **The Table:** show every option in every room, greyed out (light grey) with a reason when it can't be used, instead of hiding it. Support rooms stay notes only (CLAUDE.md, Never list).

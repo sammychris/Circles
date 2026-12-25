@@ -807,6 +807,53 @@ Asked for by Sammy: pressing danger alerts him, as the platform; the person can 
 
 ---
 
+## 25. The rest of both tests: sessions, quiet nights and the smaller faults (2026-12-25)
+
+Sammy, after reading both test reports: "I'd like you to fix everything." Built on top of the 11 main fixes and the danger button, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**One-on-one sessions**
+- The clock is the server's. It waits while either person is missing, and both get **Go back to your session** (Home, Someone to talk to, Hosting). The person left waiting reads "lost connection" or "stepped out", and that it isn't them.
+- The host can **Add 10 minutes** in the last two minutes (up to 60 in all). At zero there's a minute to say goodbye. With "May be in danger" pressed, the session has no time limit.
+- Asking: only sessions that happened count towards the 5 an hour. A no, a cancel or no answer doesn't.
+- **Booked times:** hosts add the times they'll be here (a support room, or a one-on-one one person can book). "Book another time" is on the page after a session and on the host's card. Reminders 15 minutes before, on the phone.
+
+**Support rooms**
+- It still takes a host and two others before anyone can talk. While waiting, people can type to the host.
+- Once a room has started, nobody is silenced when someone leaves. If the last host drops or leaves, people have 5 minutes to finish, with the time on screen. Any trained host sees **A support room has no host** on Home and can go in.
+- The host's Leave asks: end in 2 minutes, step out, end now, or stay.
+
+**Other rooms**
+- Hosts have host powers only in support rooms. Whoever starts a Talk, Play or Learn room looks after it: mute and remove.
+- Things people must act on stay until they close them, instead of showing for 3 seconds.
+- Matching fills rooms people started for anyone, before opening a new one.
+- When nobody is on: **Tell me when someone's here** (one alert, then it's off), and what's coming up. Home says when listeners are here, never how many or who.
+- An empty room's invitations come down. A friend's name in People opens a room for the two of you.
+
+**Safety and accounts**
+- Names are checked with look-alike letters (1 and l, 0 and o), for staff names and insults. The same list tests the app, the server and the database: `scripts/name-cases.json`.
+- Changing a password asks for the present one. After Forgot password (a code by email in the last hour) it doesn't.
+- A phone number typed in chat gets a warning first, and a message can be taken back.
+
+**Games**
+- Find the Impostor: "I'm done", turns of people who left are skipped and their vote isn't waited for, "Try again" when a card doesn't arrive, 155 words with none repeated while a room keeps playing, and the result of the set.
+- Whot: a real countdown, "crosses", the ending explained, and a draw when the lowest hands are level.
+- Chess: choose what a pawn becomes, a draw when a position comes up three times, Agree counts only for the move on screen, and a late suggestion is shown at least 15 seconds.
+- Draughts and chess: letters and numbers on the board; draughts marks the last move and warns 20 moves before the 80-move draw.
+- Ludo: tokens sit in the middle of their places, and the last roll always shows.
+- Ending a game asks first, and the others read who ended it.
+
+**Whole app**
+- A slow start says so and offers Try again. A page that breaks shows "Something went wrong" and a button. Requests give up after 20 seconds, so nothing says "Loading" for ever.
+- The browser's Back button works on every page.
+- Buttons say what's missing instead of staying grey.
+
+**Limits**
+- Alerts need the app on a phone; the browser says so.
+- Paid sessions still can't be paid for in the app.
+- Real voice, real alerts and Android's Back button were not part of this test.
+
+---
+
 ## What you need to do now (for parts 6 to 12)
 
 1. **Database:** in Supabase, open SQL Editor, then New query. On GitHub, open `supabase/migrations/20261010000000_open_test_extras.sql`, click **Copy raw file**, paste it, then click **Run**. It should say **Success**. It's safe to run again even if you ran an older copy.

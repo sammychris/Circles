@@ -13,6 +13,7 @@ import { SomethingWrong } from './src/components/SomethingWrong';
 import { Text } from './src/components/Text';
 import { EMAIL_ENABLED, missingConfig } from './src/config';
 import { HereProvider } from './src/rooms/here';
+import { stepBack } from './src/lib/backStep';
 import { supabase } from './src/lib/supabase';
 import { useProfile } from './src/lib/useProfile';
 import { isAdult, realEmail } from './src/lib/validation';
@@ -434,6 +435,7 @@ function SignedIn({
         if (canMinimise) setRoomShown(false);
         return true;
       }
+      if (stepBack()) return true;
       // Minimised on Home: stay in the app, so the room isn't cut off.
       if (screen.name === 'home') return !!active;
       // Back returns to where you came from.

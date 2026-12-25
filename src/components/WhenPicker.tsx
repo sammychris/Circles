@@ -68,7 +68,7 @@ export function TimeStepper({ minutes, onChange }: { minutes: number; onChange: 
   );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
-      {button('1 hour earlier', '−1 h', -4 * STEP_MIN)}
+      {button('1 hour earlier', '-1 h', -4 * STEP_MIN)}
       {button('15 minutes earlier', Minus, -STEP_MIN)}
       <Text variant="title" accessibilityLiveRegion="polite" style={{ minWidth: size.rowAction, textAlign: 'center' }}>
         {clockWords(at)}

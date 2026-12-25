@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { ErrorLine } from '../components/ErrorLine';
+import { useBackStep } from '../lib/backStep';
 import { Button } from '../components/Button';
 import { RadioRow } from '../components/Choice';
 import { DoorLayout } from '../components/DoorLayout';
@@ -60,6 +61,15 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
       })
       .catch(() => {});
   }, []);
+
+  useBackStep(
+    useCallback(() => {
+      if (step === 'intro' || step === 'sent' || (step === 'form' && again)) return false;
+      if (step === 'training' && page > 0) setPage(page - 1);
+      else setStep(step === 'form' ? 'intro' : step === 'training' || again ? 'form' : step === 'quiz' ? 'training' : 'quiz');
+      return true;
+    }, [step, page, again]),
+  );
 
   const toggle = (list: string[], set: (l: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const pro = kind === 'professional';

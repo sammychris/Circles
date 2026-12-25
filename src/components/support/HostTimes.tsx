@@ -266,7 +266,7 @@ export function MyTimes({ canSession, onNote }: { canSession: boolean; onNote: (
           </View>
           <TimeStepper minutes={minutes} onChange={setMinutes} />
           {error ? <ErrorLine message={error} /> : null}
-          <Button label={`Add ${dayAndTime(at).replace(/^(Today|Tonight|Tomorrow)/, (w) => w.toLowerCase())}`} variant="primary" loading={busy} onPress={() => void add()} />
+          <Button label={`Add ${dayAndTime(at).replace(/^(Today|Tonight|Tomorrow)/, (w) => w.toLowerCase())}`} loading={busy} onPress={() => void add()} />
           <Button label="Not now" variant="quiet" onPress={() => setAdding(false)} />
         </View>
       ) : (

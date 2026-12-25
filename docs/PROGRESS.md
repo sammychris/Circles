@@ -4,6 +4,8 @@ Claude Code updates this file at the end of every build step. Newest entries at 
 
 ## Current step
 
+**2026-12-25, everything left from both tests (Sammy: "I'd like you to fix everything"):** sessions with a server clock and a way back, support rooms that let people finish, booked times, quiet nights, starter powers, names, and the smaller faults of all six games. One branch, `claude/fix-the-rest`, with the 11 fixes and the danger button in it, **not live**. What changed: `docs/BUILD_NOTES.md` part 25. Going live: `docs/NEXT.md` 00000.
+
 **2026-12-25, the danger button (Sammy: alert me, let them block and report at once, Call 112 inside):** built on top of the 11 fixes, on the branch `claude/danger-alert`, **not live**. One press alerts the phones of `team_members`, the danger page offers Call 112 and Block and report (which takes you out of the room at once), and Me › Danger alerts is the team's list. 1 new migration (`20261021000000_danger_alerts.sql`), the room server and the app. Details: `docs/BUILD_NOTES.md` part 24. Tested with made-up people on a private copy; a real alert on a real phone is not checked yet.
 
 **2026-12-24, the 11 main fixes from the full test (Sammy: "Fix the main problems"):** games go on when the starter leaves, seats kept 2 minutes, join late, turn limits, Mafia roles, votes and mics, a refresh or browser Back keeps you in the room, login tries, support list, Also block, birth date check, Cancel and End on the web, pop-up height. Details: `docs/BUILD_NOTES.md` part 23. On the branch `claude/keep-games-alive`, **not live**: 1 new migration (`20261020000000_login_tries.sql`), the room server and the app wait for Sammy's yes (steps in `docs/NEXT.md`). App tests and database checks pass; all six games were played through with 3 to 5 made-up people on a private copy. Not checked: real voice, and Android's own Back button and pop-ups.
@@ -139,7 +141,6 @@ Sammy wants email as an optional box, and a way to log back in. `EMAIL_ENABLED` 
 - Supabase settings Step 2 relies on: **anonymous sign-ins ON** (open test) and **Confirm email ON**.
 - Supabase allows about 30 new anonymous accounts per hour from one internet address. Nigerian mobile networks put many people behind one address, so raise this limit (Authentication › Rate Limits) before publicising the open test.
 - During the open test the 18+ question and bans are easy to get around (a new account takes seconds). Sammy accepted this for the test; email and phone checks come later.
-- The join-time numbers under the room circle (`SHOW_TEST_NUMBERS` in `src/config.ts`) stay on until the mobile-data test with a friend is done, then turn off before real users.
 - Before publicising the open test: Terms and Privacy pages (the Welcome screen mentions them; people give a date of birth and maybe an email).
 - Youth helpline: `src/content/helplines.ts` is empty until Sammy gives a real, checked number. Until then the under-18 screen says to talk to a trusted adult. Any EAS build (preview or production) refuses to build while bracketed placeholder text is in `src/`.
 - Leftover accounts: people who log out without an email, or tap Back on the 18+ or nickname screen, leave an anonymous account (with its private date of birth) behind. Plan a cleanup, e.g. delete anonymous accounts with no nickname or no email after 30 days.
