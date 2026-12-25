@@ -19,6 +19,7 @@ They only talk; they don't write in chat, but they do read what people type ther
 - **Hearing:** `stt.py` (Whisper base.en) on this machine. Sound is never saved.
 - **Thinking:** one open Haiku process each (`claude -p`), so replies take about half a second.
 - **Speaking:** `tts.py` (Piper natural voices).
+- **Pause before answering:** `"wait"` in `people.json` (seconds, from-to). They hold on while a person is still talking.
 - **Turns:** one answers a person, up to two join in, and a person speaking cuts them off. They only listen when the app
   shows a real person speaking, so they do not mistake each other for people.
 

@@ -4,7 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), { spaw
 const { chromium } = require('playwright');
 const web = path.resolve(process.argv[2]), here = __dirname;
 const WEB = +(process.env.WEB || 8090), CTL = WEB + 1, DIR = process.env.PROFILES || 'profiles';
-let { all: RULES, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8'));
+let { all: RULES, wait: WAIT, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8'));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
 http.createServer((q, r) => {
   let f = path.join(web, decodeURIComponent(q.url.split('?')[0]));
@@ -41,7 +41,7 @@ const fakeMic = () => {
   // Listens to each person's voice; when they pause, hands that sentence over to be turned into words.
   // The app labels whoever is speaking, which tells us whose voice it was.
   let ear; const heardTracks = new Set(), talked = new Map();
-  setInterval(() => document.querySelectorAll('[aria-label*=", speaking"]').forEach((e) => talked.set(e.getAttribute('aria-label').split(',')[0], Date.now())), 100);
+  setInterval(() => document.querySelectorAll('[aria-label*=", speaking"]').forEach((e) => { const n = e.getAttribute('aria-label').split(',')[0]; talked.set(n, Date.now()); if (n !== 'You') window.__talking(n); }), 100);
   const hear = (track, stream) => {
     if (heardTracks.has(track)) return; heardTracks.add(track);
     ear = ear || new AudioContext({ sampleRate: 16000 }); ear.resume();
@@ -104,6 +104,9 @@ const acts = {
 // The conversation. Each user has one open Haiku process; it hears everything said and answers when it's their go.
 // A person speaks or types -> one of them answers (whoever was named, else whoever has been quiet longest), then
 // up to two others join in. A person speaking always cuts them off. They only talk; they don't write in chat.
+// They leave a pause before answering (people.json: "wait", seconds from-to), and hold on while a person is talking.
+let personAt = 0;
+const gap = () => (WAIT[0] + Math.random() * (WAIT[1] - WAIT[0])) * 1000;
 const log = [], seen = {}, last = {}, here_ = new Set(), brains = {};
 let turn = 0, solo = 0, lines = 0, voiceFree = 0, busy = false, quietFrom = Date.now(), chatSeen = 0;
 const MAX_LINES = +(process.env.MAX_LINES || 400); // stops the test from running (and costing) for ever
@@ -120,20 +123,22 @@ function brain(who) {
 }
 const pick = (not) => [...here_].filter((w) => w !== not).sort((x, y) => (last[x] || 0) - (last[y] || 0))[0];
 async function go(who, more, my, note) {
+  const pause = gap();
   if (!who || my !== turn || lines >= MAX_LINES) return;
   const t0 = Date.now(), news = log.slice(Math.max(seen[who] || 0, log.length - 10)); seen[who] = log.length; busy = true;
   let t = (await brain(who).ask([...news, ...(note ? ['(' + note + ')'] : [])].join('\n') || '(Your go.)')).replace(/[*_"#]|\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim();
   const t1 = Date.now(); if (my !== turn) return; if (!t) { busy = false; return; }
   const s = await speech({ voice: PEOPLE[who].voice, speed: PEOPLE[who].speed, text: t }); const t2 = Date.now();
-  await new Promise((r) => setTimeout(r, Math.max(0, voiceFree - Date.now()))); if (my !== turn) return;
+  while (my === turn && Date.now() < Math.max(voiceFree, personAt) + pause) await new Promise((r) => setTimeout(r, 50));
+  if (my !== turn) return;
   spoken.push({ at: Date.now(), bag: bag(t) }); if (spoken.length > 30) spoken.shift();
   await pages[who].evaluate((b) => window.__say(b), s.wav).catch((e) => console.log(who, 'voice failed', e.message.split('\n')[0]));
-  console.log(who, 'thought', t1 - t0, 'voice', t2 - t1, 'said', JSON.stringify(t));
+  console.log(who, 'thought', t1 - t0, 'voice', t2 - t1, 'waited', personAt ? Date.now() - personAt : 0, 'said', JSON.stringify(t));
   lines++; log.push(PEOPLE[who].nick + ': ' + t); last[who] = Date.now(); voiceFree = Date.now() + s.seconds * 1000 + 150; quietFrom = voiceFree; busy = false;
   if (more > 0) go(pick(who), more - 1, my); // the next one thinks while this one is still speaking
 }
 function person(from, text) {
-  log.push(from + ': ' + text); quietFrom = Date.now(); solo = 0; voiceFree = 0; const my = ++turn;
+  log.push(from + ': ' + text); quietFrom = Date.now(); solo = 0; voiceFree = 0; personAt = Math.max(personAt, Date.now() - 1200); const my = ++turn;
   for (const w of here_) pages[w].evaluate(() => window.__hush()).catch(() => {});
   go([...here_].find((w) => new RegExp('\\b(' + PEOPLE[w].hear + ')\\b', 'i').test(text)) || pick(), 2, my);
 }
@@ -160,7 +165,7 @@ acts.enter = async (p, title, who) => {
 };
 // "reload": read people.json again and carry on in the room with the new characters.
 acts.reload = async () => {
-  ({ all: RULES, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8')));
+  ({ all: RULES, wait: WAIT, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8')));
   for (const w of Object.keys(brains)) { const b = brains[w]; delete brains[w]; b.p.kill(); }
   for (const w of here_) { seen[w] = 0; brain(w); }
   turn++; busy = false; return 'reloaded';
@@ -169,6 +174,7 @@ acts.log = async () => log.slice(-25);
 (async () => {
   await Promise.all(Object.keys(PEOPLE).map(async (who) => {
     const c = await chromium.launchPersistentContext(path.join(here, DIR, who), { channel: 'chromium', headless: true, viewport: { width: 400, height: 850 }, permissions: ['microphone'], args: ['--autoplay-policy=no-user-gesture-required'] });
+    await c.exposeFunction('__talking', (n) => { if (!Object.values(PEOPLE).some((p) => p.nick === n)) personAt = Date.now(); });
     await c.exposeFunction('__heard', (pcm, talkers) => onHeard(who, pcm, talkers)); await c.addInitScript(fakeMic);
     c.on('page', (g) => g); const lg = (t) => console.log(who, new Date().toISOString().slice(11, 19), t);
     c.on('response', async (r) => { if (/functions\/v1|livekit/.test(r.url())) { let t = ''; try { t = await r.text(); } catch {} lg(r.status() + ' ' + r.url().split('?')[0].slice(-50) + ' ' + (r.request().postData() || '').slice(0, 160) + ' -> ' + t.replace(/ey[\w.-]+/g, 'TOKEN').slice(0, 300)); } });
