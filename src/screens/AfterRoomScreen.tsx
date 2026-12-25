@@ -12,12 +12,13 @@ import { Text } from '../components/Text';
 import { Toast } from '../components/Toast';
 import { mySavedIds, savePerson, thankPerson, unsavePerson, unthankPerson } from '../lib/people';
 import { rateSession } from '../support/api';
+import type { Danger } from '../lib/danger';
 import type { Blocked } from '../lib/safety';
 import type { RoomSummary, SeenPerson } from '../voice/useVoiceRoom';
-import { border, size, space, useColors } from '../theme';
+import { border, motion, size, space, useColors } from '../theme';
 
 // oneOnOneId: after a one-on-one you asked for, an optional "How was it?" (support-section-spec.md).
-type Props = { me: { id: string; nickname: string }; summary: RoomSummary; oneOnOneId?: string; onDone: () => void };
+type Props = { me: { id: string; nickname: string }; summary: RoomSummary; oneOnOneId?: string; onDanger: (danger: Danger) => void; onDone: () => void };
 
 function role(p: SeenPerson): string {
   if (p.isHost) return 'Host';
@@ -25,7 +26,7 @@ function role(p: SeenPerson): string {
 }
 
 // "Thanks for being there" (docs/screens/07-after-the-room.png). Nothing here is pre-selected.
-export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
+export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone }: Props) {
   const colors = useColors();
   const people = summary.seen.filter((p) => p.id !== me.id);
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -208,6 +209,9 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
           setReportOpen(false);
           setHelpOpen(true);
         }}
+        onDanger={(p, details) =>
+          setTimeout(() => onDanger({ room: { id: summary.room.id, oneOnOne: false }, atRisk: p, threat: null, others: [], details, separate: null }), motion.slow)
+        }
       />
       <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} inRoom={false} />
       <BlockSheet

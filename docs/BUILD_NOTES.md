@@ -777,6 +777,36 @@ Built and tested on a private copy with made-up people. **Not live yet:** the go
 
 ---
 
+## 24. The danger button (2026-12-25)
+
+Asked for by Sammy: pressing danger alerts him, as the platform; the person can block and report at once; "Call 112" is inside. Built and tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**Where it is, for everyone in any room**
+- Tap a person, then **Danger** (next to Block and Report): that person is the danger.
+- The ⋯ menu, in games too, then **I'm in danger**: pick who, if it's someone there.
+- Report, "Someone may be in danger": opens the danger page instead of the ordinary "sent" page.
+- Hosts of support rooms keep **May be in danger** on a guest: the help page is sent to the guest's phone, as before, and the host gets the danger page. The guest is never offered for blocking there.
+
+**The danger page** (`src/components/DangerSheet.tsx`, shown by `App.tsx` so it stays when you leave the room)
+- The alert goes the moment danger is pressed. "Alert sent" shows only once it was accepted for a phone; "The Circles team has seen your alert" only once someone on the team tapped **I've seen it**. Otherwise it says nobody has been told, and keeps trying.
+- **Call 112** opens the phone's dialler with 112 in it. The person presses call.
+- **Block and report** gets you apart first: you leave the room at once (a one-on-one ends). A host stays, and the other person is taken out instead. Then it blocks and reports, and says which of the three worked.
+- **I pressed this by mistake** tells the team.
+
+**The team's side**
+- `team_members` (new table) says whose phones ring and who sees **Me › Danger alerts**. Nobody else can see that page or that it exists.
+- The lock screen says only "Someone pressed danger. Open Circles now." It rings again every minute until it's seen, five times at most.
+- The alert page has who pressed, who it's about, whether they were blocked, the room and the time, and a test button.
+- Someone on the team who is named as the danger is not alerted and doesn't see that alert.
+- More than 10 presses in an hour by one person are saved but don't ring.
+
+**Limits**
+- It needs the app on a phone with notifications allowed; the browser only shows a banner while Circles is open.
+- "Sent" means the alert service took it. It can't tell if the phone is off or silent. That's why "seen" is separate.
+- 112 isn't the number everywhere. The page says so and points to the local number.
+
+---
+
 ## What you need to do now (for parts 6 to 12)
 
 1. **Database:** in Supabase, open SQL Editor, then New query. On GitHub, open `supabase/migrations/20261010000000_open_test_extras.sql`, click **Copy raw file**, paste it, then click **Run**. It should say **Success**. It's safe to run again even if you ran an older copy.

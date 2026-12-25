@@ -9,6 +9,7 @@ import { HelpModal } from '../../components/HelpModal';
 import { ShowSome } from '../../components/ShowSome';
 import { BlockSheet } from '../../components/BlockSheet';
 import { ReportSheet } from '../../components/ReportSheet';
+import type { Danger } from '../../lib/danger';
 import type { Blocked } from '../../lib/safety';
 import { unsavePerson } from '../../lib/people';
 import { HostCardSheet, RequestSheet } from '../../components/support/HostCardSheet';
@@ -31,7 +32,7 @@ import {
 } from '../../support/api';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
 
-type Props = { me: { id: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void };
+type Props = { me: { id: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void; onDanger: (danger: Danger) => void };
 
 // A one-on-one request waiting for its host's answer, kept on this phone so leaving the page doesn't lose it.
 const WAITING_KEY = 'circles.oneOnOne';
@@ -39,7 +40,7 @@ const WAITING_KEY = 'circles.oneOnOne';
 // "Someone to talk to" (support-section-spec.md; CIRCLES_INTENT.md › Support). Two ways in: free support
 // rooms with a host (3 people before anyone talks), and optional one-on-one with a trusted host or a
 // professional. Nobody, not even friends, ever sees that someone is here.
-export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) {
+export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onDanger }: Props) {
   const colors = useColors();
   const [status, setStatus] = useState<{ hostInRoom: boolean; iAmHost: boolean } | null>(null);
   const [rooms, setRooms] = useState<SupportRoom[] | null>(null);
@@ -394,6 +395,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
           setReporting(null);
           setTimeout(() => setHelpOpen(true), motion.slow);
         }}
+        onDanger={(p, details) => setTimeout(() => onDanger({ room: null, atRisk: p, threat: null, others: [], details, separate: null }), motion.slow)}
       />
       <BlockSheet
         me={me.id}

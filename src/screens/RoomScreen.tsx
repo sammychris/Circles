@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, Linking, Platform, Pressable, ScrollView, Share, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronDown, ChevronUp, Dice5, MoreHorizontal, Flag, Hand, Hash, Heart, Mic, MicOff, SquarePlus, LogOut, MessageCircle, Shield, X } from 'lucide-react-native';
+import { AlertTriangle, ChevronDown, ChevronUp, Dice5, MoreHorizontal, Flag, Hand, Hash, Heart, Mic, MicOff, SquarePlus, LogOut, MessageCircle, Shield, X } from 'lucide-react-native';
 import { Avatar } from '../components/Avatar';
 import { BlockSheet } from '../components/BlockSheet';
 import { InviteSheet } from '../components/InviteSheet';
@@ -47,6 +47,7 @@ import { AppealSheet, HandsSheet, HostActionsSheet, REMOVAL_REASONS, RemoveSheet
 import { utf8Decode, utf8Encode } from '../rooms/chat';
 import { appealRemoval, hostAction, type RemovalReason } from '../rooms/api';
 import { submitReport } from '../lib/safety';
+import { within, type Danger, type DangerPerson } from '../lib/danger';
 import { QuizBody } from '../components/table/QuizBody';
 import { TurnsBody } from '../components/table/TurnsBody';
 import { PutOnTableSheet, type TableChoice } from '../components/table/PutOnTableSheet';
@@ -97,7 +98,9 @@ type Props = {
   me: Me;
   request: RoomRequest;
   // Called after leaving. No summary means the person never got into a room.
-  onLeft: (summary: RoomSummary | null) => void;
+  onLeft: (summary: RoomSummary | null, straightHome?: boolean) => void;
+  // Danger was pressed: the app opens the danger page over everything, and it stays when you leave.
+  onDanger: (danger: Danger) => void;
   onMove: (request: RoomRequest) => void;
   // Minimised: a small bar above the tabs while you browse; voice stays on.
   minimised: boolean;
@@ -109,7 +112,7 @@ type Props = {
   onHere: (room: RoomInfo) => void;
 };
 
-export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise, onExpand, onCanMinimise, onHere }: Props) {
+export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, onMinimise, onExpand, onCanMinimise, onHere }: Props) {
   const colors = useColors();
   const voice = useVoiceRoom();
   const { status, room, people } = voice;
@@ -128,7 +131,11 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   const [afterBlock, setAfterBlock] = useState<Blocked | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const onOpenHelp = useCallback(() => setHelpOpen(true), []);
+  const [helpByHost, setHelpByHost] = useState(false);
+  const onOpenHelp = useCallback(() => {
+    setHelpByHost(false);
+    setHelpOpen(true);
+  }, []);
   const clearToast = useCallback(() => setToast(null), []);
   // Web only, shown once: browsers may cut the sound when the screen locks (link-first.md › The room).
   const [tabNoteOpen, setTabNoteOpen] = useState(Platform.OS === 'web' && !tabNoteShown);
@@ -463,23 +470,31 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     [saved, me.id],
   );
 
-  const onBlocked = useCallback(
+  // You stop hearing and reading them at once.
+  const hush = useCallback(
     (person: Blocked) => {
       voice.silence(person.id);
       tableItem.dismissFrom(person.id);
       setBlockedIds((s) => new Set(s).add(person.id));
-      setToBlock(null);
-      setProfile(null);
       setSaved((s) => {
         const next = new Set(s);
         next.delete(person.id);
         return next;
       });
+    },
+    [voice, tableItem.dismissFrom],
+  );
+
+  const onBlocked = useCallback(
+    (person: Blocked) => {
+      hush(person);
+      setToBlock(null);
+      setProfile(null);
       void unsavePerson(me.id, person.id).catch(() => {});
       setToast(`${person.nickname} is blocked. Undo in Me, Blocked people.`);
       if (people.some((p) => p.id === person.id)) setAfterBlock(person);
     },
-    [voice, me.id, people, tableItem.dismissFrom],
+    [hush, me.id, people],
   );
 
   useEffect(() => {
@@ -666,21 +681,20 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       else if (msg.k === 'muted') setToast('The host muted you. You can unmute when it’s your turn.');
       else if (msg.k === 'removed' && REMOVAL_REASONS.some((r) => r.id === msg.reason)) setRemovedFor(msg.reason as RemovalReason);
       // A host thinks you may be in danger: the help options open straight away.
-      else if (msg.k === 'escalate') setHelpOpen(true);
+      else if (msg.k === 'escalate') {
+        setHelpByHost(true);
+        setHelpOpen(true);
+      }
     });
   }, [connected, voice.onData]);
 
   const tellPerson = (p: Person, msg: { k: string; reason?: string }) =>
     voice.publishData('host', utf8Encode(JSON.stringify(msg)), [p.id]);
 
-  async function doHost(p: Person, act: 'letin' | 'notnow' | 'mute' | 'remove' | 'escalate', reason?: RemovalReason, alsoReport?: boolean) {
+  async function doHost(p: Person, act: 'letin' | 'notnow' | 'mute' | 'remove', reason?: RemovalReason, alsoReport?: boolean) {
     if (!room) return;
     try {
-      if (act === 'escalate') {
-        await tellPerson(p, { k: 'escalate' });
-        await hostAction(room.id, p.id, 'escalate');
-        setToast(`The help options are open on ${p.nickname}'s phone, and the team knows. Stay with them.`);
-      } else if (act === 'letin' || act === 'notnow') {
+      if (act === 'letin' || act === 'notnow') {
         await hostAction(room.id, p.id, 'lower');
         await tellPerson(p, { k: act === 'letin' ? 'letin' : 'lowered' });
         setToast(act === 'letin' ? `${p.nickname} can talk now.` : `${p.nickname}'s hand is down.`);
@@ -702,6 +716,54 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     } catch {
       setToast("That didn't work. Check your connection.");
     }
+  }
+
+  // --- the danger button: the page itself is the app's (DangerSheet), so it outlives this screen ---
+  // Leaves without the after-room page, which would show the person you got away from.
+  async function leaveQuietly() {
+    if (left.current) return;
+    left.current = true;
+    setCountdownFrom(null);
+    // Hands on a game if that's instant, but never holds you in the room for it.
+    ludo.leaveGame();
+    await Promise.race([goodbye(), new Promise((done) => setTimeout(done, 300))]);
+    await Promise.race([voice.leave().catch(() => null), new Promise((done) => setTimeout(done, 1500))]);
+    onLeft(null, true);
+  }
+
+  function pressDanger(about: { threat?: DangerPerson; atRisk?: DangerPerson; details?: string; evidence?: string | null; forGuest?: boolean; helpOpened?: boolean }) {
+    const canRemove = iAmHost && !oneOnOne;
+    onDanger({
+      room: room ? { id: room.id, oneOnOne } : null,
+      atRisk: about.atRisk ?? null,
+      // Only the two of you here: it can only be them.
+      threat: about.threat ?? (oneOnOne && !about.atRisk && others.length === 1 ? { id: others[0].id, nickname: others[0].nickname } : null),
+      others: others.map((p) => ({ id: p.id, nickname: p.nickname })),
+      details: about.details,
+      evidence: about.evidence,
+      forGuest: about.forGuest,
+      helpOpened: about.helpOpened,
+      canRemove,
+      separate:
+        room && connected
+          ? async (from) => {
+              hush(from);
+              const target = peopleNow.current.find((p) => p.id === from.id);
+              if (canRemove && target) {
+                try {
+                  // They hear why first, but getting them out never waits on that.
+                  await Promise.race([tellPerson(target, { k: 'removed', reason: 'other' }), new Promise((done) => setTimeout(done, 1000))]).catch(() => {});
+                  await within(hostAction(room.id, from.id, 'remove', 'other'), 5000);
+                  return 'removed';
+                } catch {
+                  // Another host, or no connection: the one who pressed leaves instead.
+                }
+              }
+              await leaveQuietly();
+              return 'left';
+            }
+          : null,
+    });
   }
 
   // --- the table: open it, put something on it, replace your own ---
@@ -1162,6 +1224,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     onPerson: onSeat,
     exit,
     onLeaveRoom: () => void leaveRoom(),
+    onDanger: () => pressDanger({}),
     reconnecting: status === 'reconnecting',
     note: failNote ? "That move didn't go through. Try again." : null,
     above: (
@@ -1227,6 +1290,11 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           setReportPerson(p);
           setReportOpen(true);
         }}
+        onDanger={(p) => {
+          setProfile(null);
+          setProfileFromChat(false);
+          setTimeout(() => pressDanger({ threat: { id: p.id, nickname: p.nickname } }), motion.slow);
+        }}
       />
       <BlockSheet me={me.id} person={toBlock} onClose={() => setToBlock(null)} onBlocked={onBlocked} />
       {canInvite && room ? (
@@ -1261,6 +1329,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           setReportOpen(false);
           onOpenHelp();
         }}
+        onDanger={(p, details) => setTimeout(() => pressDanger({ atRisk: p, details, evidence: reportEvidence }), motion.slow)}
       />
       {room ? (
         <PutOnTableSheet
@@ -1314,7 +1383,13 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           isSupport
             ? (p) => {
                 setHostPerson(null);
-                void doHost(p, 'escalate');
+                // The alert never waits on this for longer than a sheet takes to slide away.
+                const told = tellPerson(p, { k: 'escalate' }).catch(() => false);
+                setTimeout(() => {
+                  void Promise.race([told, new Promise<boolean>((done) => setTimeout(() => done(false), 500))]).then((helpOpened) =>
+                    pressDanger({ atRisk: { id: p.id, nickname: p.nickname }, forGuest: true, helpOpened }),
+                  );
+                }, motion.slow);
               }
             : undefined
         }
@@ -1350,6 +1425,15 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
             onPress={() => {
               setMenuOpen(false);
               setTimeout(onOpenHelp, motion.slow);
+            }}
+          />
+          <Button
+            label="I'm in danger"
+            icon={<AlertTriangle size={size.iconButton20} color={colors.danger} strokeWidth={size.iconStroke} />}
+            accessibilityHint="Alerts the Circles team straight away"
+            onPress={() => {
+              setMenuOpen(false);
+              setTimeout(() => pressDanger({}), motion.slow);
             }}
           />
           <Button label="Close" variant="quiet" onPress={() => setMenuOpen(false)} />
@@ -1464,7 +1548,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           setTimeout(() => openProfile(p), motion.slow);
         }}
       />
-      <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} inRoom={connected} />
+      <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} inRoom={connected} byHost={helpByHost} />
       <Sheet visible={!!afterBlock} onClose={() => setAfterBlock(null)}>
         <Text variant="title">{`You're both still in this room`}</Text>
         <Text variant="body" color="textSoft">

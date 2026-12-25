@@ -31,6 +31,8 @@ Reporting works for up to **48 hours** after a room ends.
 - Button: **Send report** (primary).
 
 ### If "Someone may be in danger" is chosen
+**Changed 2026-12-25 (Sammy):** the button reads "Alert the Circles team" and opens the danger page (`docs/BUILD_NOTES.md` part 24), which saves the urgent report and offers Call 112 and Block and report.
+
 Before sending, show a banner at the top: "If someone is in danger right now, contact emergency services." with **See help options** (opens Need more help). The report is marked **urgent** in the console.
 
 ## Sheet 3: Report sent

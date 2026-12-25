@@ -12,6 +12,10 @@
 //   { action: 'set_password', password, device? }     sets or changes this account's password
 //   { action: 'create', door, title, topic?, capacity?, private? }  starts a Talk or Play room (Start something)
 //   { action: 'host', roomId, personId, act, reason? }  a trained host lowers a hand, mutes or removes someone
+//   { action: 'danger', roomId?, atRiskId?, threatId?, details? }  saves an urgent report and alerts the Circles team's phones
+//   { action: 'danger_status', id }                   whether the team was alerted and has seen it (tries again if not)
+//   { action: 'danger_update', id, threatId | mistake }  who the danger is, or "pressed by mistake"
+//   { action: 'danger_test' }                         the Circles team only: a test alert to their own phones
 //   { action: 'hand', roomId, up }                    raises or lowers your hand in a room you're in
 //   { action: 'preview', roomId }                     a room link's title and seat count, before signing up
 //   { action: 'schedule', door, title, ..., startsAt | weekly }  sets a room for later, or a weekly group
@@ -246,6 +250,10 @@ function goInWindow(startsAt: string, now = Date.now()): 'not_yet' | 'open' | 'e
 }
 // END MATCHING
 
+// Danger alerts: rung again every minute until someone on the team has seen them, five times at most.
+const RESEND_MS = 60_000;
+const MAX_SENDS = 5;
+
 const DOORS: Door[] = ['talk', 'play', 'support', 'learn'];
 const MOODS: Mood[] = ['chat', 'laugh', 'advice'];
 
@@ -466,6 +474,9 @@ Deno.serve(async (req) => {
 
   // --- list and stats: no voice, so no 18+ or nickname check needed beyond being signed in ---
   if (action === 'stats') {
+    const ringing = ringAgain().catch(() => {});
+    const edge = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (edge) edge.waitUntil(ringing);
     const { data: rooms } = await admin
       .from('rooms')
       .select('id, livekit_room_name, door, custom, created_at, active_at')
@@ -596,6 +607,171 @@ Deno.serve(async (req) => {
     return json({ status: 'ok' });
   }
 
+  // Lock-screen alerts through Expo's push service (it passes them on to Firebase for Android).
+  // Phones that no longer have Circles are forgotten. Returns how many phones' alerts were accepted.
+  async function sendAlerts(userIds: string[], body: string, data: Record<string, unknown>): Promise<number> {
+    // Me › Notifications: people who turned this kind of alert off don't get it.
+    const pref = data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
+    if (pref) {
+      const { data: off } = await admin.from('notification_prefs').select('user_id').in('user_id', userIds).eq(pref, false);
+      const skip = new Set((off ?? []).map((r) => r.user_id as string));
+      userIds = userIds.filter((id) => !skip.has(id));
+      if (userIds.length === 0) return 0;
+    }
+    const { data: rows } = await admin.from('push_tokens').select('token').in('user_id', userIds);
+    const messages = (rows ?? []).map((r) => ({
+      to: r.token as string,
+      title: 'Circles',
+      body,
+      data,
+      sound: 'default',
+      channelId: data.kind === 'danger' ? 'danger' : 'invitations',
+      priority: 'high',
+    }));
+    if (messages.length === 0) return 0;
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(messages.slice(0, 100)),
+      signal: AbortSignal.timeout(5000),
+    });
+    const out = (await res.json().catch(() => null)) as { data?: { status?: string; details?: { error?: string } }[] } | null;
+    const gone = (out?.data ?? []).flatMap((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? [messages[i].to] : []));
+    if (gone.length > 0) await admin.from('push_tokens').delete().in('token', gone);
+    return (out?.data ?? []).filter((t) => t?.status === 'ok').length;
+  }
+
+  // --- the danger button (docs/BUILD_NOTES.md part 24): always allowed, even for a paused account ---
+  const isPerson = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+
+  // Tries the team's phones once. Lock screens can be seen by others, so the alert names nobody.
+  // Only the first of two calls at the same moment sends.
+  // Someone on the team who is the danger themselves is never told.
+  async function sendDanger(id: string, sends: number): Promise<boolean> {
+    const { data: mine } = await admin
+      .from('danger_alerts')
+      .update({ sends: sends + 1, last_send_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('sends', sends)
+      .select('id, threat_id');
+    if (!mine || mine.length === 0) return false;
+    const { data: team } = await admin.from('team_members').select('user_id');
+    const ids = (team ?? []).map((t) => t.user_id as string).filter((t) => t !== mine[0].threat_id);
+    const body = sends === 0 ? 'Someone pressed danger. Open Circles now.' : 'Still waiting: someone pressed danger. Open Circles now.';
+    const phones = ids.length > 0 ? await sendAlerts(ids, body, { kind: 'danger' }).catch(() => 0) : 0;
+    if (phones === 0) return false;
+    await admin.from('danger_alerts').update({ alerted_at: new Date().toISOString() }).eq('id', id).is('alerted_at', null);
+    return true;
+  }
+
+  // Saves the report and the alert, then alerts the team. The alert goes out even if the report can't
+  // be saved. Null when neither could be.
+  async function raiseDanger(opts: { roomId: string | null; atRiskId: string; threatId: string | null; details: string }) {
+    const about = opts.threatId ?? (opts.atRiskId !== user.id ? opts.atRiskId : null);
+    const { data: named } = about ? await admin.from('profiles').select('nickname').eq('id', about).maybeSingle() : { data: null };
+    const aboutName = (named?.nickname as string | undefined)?.slice(0, 20) ?? null;
+    await supabase
+      .rpc('submit_report', { p_reported: about, p_reported_name: aboutName, p_room: opts.roomId, p_reason: 'danger', p_details: opts.details })
+      .then(() => {}, () => {});
+    // Pressed again a moment later about the same thing: the same alert.
+    let again = admin
+      .from('danger_alerts')
+      .select('id, alerted_at, sends')
+      .eq('presser_id', user.id)
+      .eq('at_risk_id', opts.atRiskId)
+      .is('mistake_at', null)
+      .is('done_at', null)
+      .gte('created_at', new Date(Date.now() - 2 * 60_000).toISOString());
+    again = opts.threatId ? again.eq('threat_id', opts.threatId) : again.is('threat_id', null);
+    const { data: same } = await again.order('created_at', { ascending: false }).limit(1);
+    if (same && same.length > 0) return { id: same[0].id as string, alerted: !!same[0].alerted_at, trying: (same[0].sends as number) < MAX_SENDS };
+    const { count } = await admin
+      .from('danger_alerts')
+      .select('id', { count: 'exact', head: true })
+      .eq('presser_id', user.id)
+      .gte('created_at', new Date(Date.now() - 60 * 60_000).toISOString());
+    // More than 10 in an hour are saved but ring no phone, so one person can't drown out the rest.
+    const quiet = (count ?? 0) >= 10;
+    const { data: made, error } = await admin
+      .from('danger_alerts')
+      .insert({
+        presser_id: user.id,
+        at_risk_id: opts.atRiskId,
+        threat_id: opts.threatId,
+        threat_nickname: opts.threatId ? aboutName : null,
+        room_id: opts.roomId,
+        sends: quiet ? MAX_SENDS : 0,
+      })
+      .select('id')
+      .single();
+    if (error || !made) return null;
+    return { id: made.id as string, alerted: quiet ? false : await sendDanger(made.id as string, 0), trying: !quiet };
+  }
+
+  // Alerts nobody has seen ring again from anyone's app asking who is online, so it doesn't depend on
+  // the phone of the person who pressed.
+  async function ringAgain() {
+    const { data: waiting } = await admin
+      .from('danger_alerts')
+      .select('id, sends')
+      .is('seen_at', null)
+      .is('mistake_at', null)
+      .is('done_at', null)
+      .lt('sends', MAX_SENDS)
+      .gte('created_at', new Date(Date.now() - 30 * 60_000).toISOString())
+      .lt('last_send_at', new Date(Date.now() - RESEND_MS).toISOString())
+      .limit(5);
+    for (const a of waiting ?? []) await sendDanger(a.id as string, a.sends as number);
+  }
+
+  if (action === 'danger') {
+    const wanted = typeof body.roomId === 'string' && body.roomId.length <= 64 ? body.roomId : null;
+    const { data: where } = wanted ? await admin.from('rooms').select('id').eq('id', wanted).maybeSingle() : { data: null };
+    // Someone who has just deleted their account is left out, never a reason to refuse.
+    const asked = [body.atRiskId, body.threatId].filter(isPerson);
+    const { data: real } = asked.length > 0 ? await admin.from('profiles').select('id').in('id', asked) : { data: [] };
+    const known = new Set((real ?? []).map((p) => p.id as string));
+    const atRiskId = isPerson(body.atRiskId) && known.has(body.atRiskId) ? body.atRiskId : user.id;
+    const threatId = isPerson(body.threatId) && known.has(body.threatId) && body.threatId !== user.id ? body.threatId : null;
+    const said = typeof body.details === 'string' ? body.details.trim().slice(0, 400) : '';
+    const first = threatId ? 'Pressed danger: this person is the danger.' : atRiskId === user.id ? 'Pressed danger for themselves.' : 'Pressed danger: this person may be in danger.';
+    const raised = await raiseDanger({ roomId: (where?.id as string | undefined) ?? null, atRiskId, threatId, details: said ? `${first} ${said}` : first });
+    if (!raised) return json({ error: 'Could not tell the team' }, 500);
+    return json(raised);
+  }
+
+  if (action === 'danger_status' || action === 'danger_update') {
+    const { data: alert } = isPerson(body.id)
+      ? await admin.from('danger_alerts').select('id, sends, last_send_at, alerted_at, seen_at, mistake_at, done_at').eq('id', body.id).eq('presser_id', user.id).maybeSingle()
+      : { data: null };
+    if (!alert) return json({ error: 'Not found' }, 404);
+    if (action === 'danger_update') {
+      let change: Record<string, unknown> | null = null;
+      if (body.mistake === true) change = { mistake_at: new Date().toISOString() };
+      else if (isPerson(body.threatId) && body.threatId !== user.id) {
+        const { data: threat } = await admin.from('profiles').select('nickname').eq('id', body.threatId).maybeSingle();
+        if (threat) change = { threat_id: body.threatId, threat_nickname: String(threat.nickname).slice(0, 20) };
+      }
+      if (!change) return json({ error: 'Nothing to change' }, 400);
+      const { error } = await admin.from('danger_alerts').update(change).eq('id', alert.id);
+      if (error) return json({ error: 'Could not save that' }, 500);
+      return json({ status: 'ok' });
+    }
+    // Nobody has looked yet: the phones ring again every minute, a few times, while the page is open.
+    let alerted = !!alert.alerted_at;
+    const waited = !alert.last_send_at || Date.now() - Date.parse(alert.last_send_at as string) >= RESEND_MS;
+    if (!alert.seen_at && !alert.mistake_at && !alert.done_at && (alert.sends as number) < MAX_SENDS && waited) {
+      alerted = (await sendDanger(alert.id as string, alert.sends as number)) || alerted;
+    }
+    return json({ alerted, seen: !!alert.seen_at || !!alert.done_at, trying: (alert.sends as number) < MAX_SENDS });
+  }
+
+  if (action === 'danger_test') {
+    const { data: teamRow } = await admin.from('team_members').select('user_id').eq('user_id', user.id).maybeSingle();
+    if (!teamRow) return json({ error: 'Only for the Circles team' }, 403);
+    return json({ phones: await sendAlerts([user.id], 'Test: danger alerts reach this phone.', { kind: 'danger' }).catch(() => 0) });
+  }
+
   // A trained host looks after a room: lower someone's hand ("Not now" or "Let in"), mute them (they can
   // unmute themselves), or remove them (they can't come back into this room while it's open).
   if (action === 'host') {
@@ -628,20 +804,11 @@ Deno.serve(async (req) => {
       if (mic) await service.mutePublishedTrack(hostRoom.livekit_room_name, personId, mic.sid, true);
       return json({ status: 'ok' });
     }
-    // "May be in danger": an urgent report for the team. The host's phone also opens the help sheet on
-    // the person's phone (a message only they receive).
+    // "May be in danger", from apps that don't have the danger page yet: the same alert.
     if (act === 'escalate') {
-      const { error } = await admin.from('reports').insert({
-        reporter_id: user.id,
-        reported_user_id: personId,
-        reported_nickname: target.name?.slice(0, 20) ?? null,
-        room_id: hostRoom.id,
-        reason: 'danger',
-        details: 'A host flagged that this person may be in danger.',
-        urgent: true,
-      });
-      if (error) return json({ error: 'Could not tell the team' }, 500);
-      return json({ status: 'ok' });
+      const raised = await raiseDanger({ roomId: hostRoom.id as string, atRiskId: personId, threatId: null, details: 'A host pressed danger: this person may be in danger.' });
+      if (!raised) return json({ error: 'Could not tell the team' }, 500);
+      return json({ status: 'ok', ...raised });
     }
     if (act === 'remove') {
       const reason = ['unkind', 'sexual', 'spam', 'off_topic', 'other'].includes(String(body.reason)) ? String(body.reason) : null;
@@ -687,39 +854,6 @@ Deno.serve(async (req) => {
   eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18);
   if (!birth?.date_of_birth || new Date(birth.date_of_birth) > eighteenYearsAgo) {
     return json({ error: 'Circles is for adults' }, 403);
-  }
-
-  // Lock-screen alerts through Expo's push service (it passes them on to Firebase for Android).
-  // Phones that no longer have Circles are forgotten.
-  async function sendAlerts(userIds: string[], body: string, data: Record<string, unknown>) {
-    // Me › Notifications: people who turned this kind of alert off don't get it.
-    const pref = data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
-    if (pref) {
-      const { data: off } = await admin.from('notification_prefs').select('user_id').in('user_id', userIds).eq(pref, false);
-      const skip = new Set((off ?? []).map((r) => r.user_id as string));
-      userIds = userIds.filter((id) => !skip.has(id));
-      if (userIds.length === 0) return;
-    }
-    const { data: rows } = await admin.from('push_tokens').select('token').in('user_id', userIds);
-    const messages = (rows ?? []).map((r) => ({
-      to: r.token as string,
-      title: 'Circles',
-      body,
-      data,
-      sound: 'default',
-      channelId: 'invitations',
-      priority: 'high',
-    }));
-    if (messages.length === 0) return;
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(messages.slice(0, 100)),
-      signal: AbortSignal.timeout(5000),
-    });
-    const out = (await res.json().catch(() => null)) as { data?: { details?: { error?: string } }[] } | null;
-    const gone = (out?.data ?? []).flatMap((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? [messages[i].to] : []));
-    if (gone.length > 0) await admin.from('push_tokens').delete().in('token', gone);
   }
 
   // Ask a host for one-on-one (CIRCLES_INTENT.md › Support). The database checks everything (trusted,
