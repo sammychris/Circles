@@ -15,7 +15,7 @@ They only talk; they don't write in chat, but they do read what people type ther
 `./do tobi log` shows the last lines, `./do tobi stop` silences one, `./do tobi start` brings them back.
 
 ## How it works
-- **Characters and voices:** `people.json`. Change how they behave there.
+- **Characters and voices:** `people.json`. Change how they behave there, then `./do tobi reload`: no need to leave the room.
 - **Hearing:** `stt.py` (Whisper base.en) on this machine. Sound is never saved.
 - **Thinking:** one open Haiku process each (`claude -p`), so replies take about half a second.
 - **Speaking:** `tts.py` (Piper natural voices).

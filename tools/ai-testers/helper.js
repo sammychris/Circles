@@ -4,7 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), { spaw
 const { chromium } = require('playwright');
 const web = path.resolve(process.argv[2]), here = __dirname;
 const WEB = +(process.env.WEB || 8090), CTL = WEB + 1, DIR = process.env.PROFILES || 'profiles';
-const { all: RULES, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8'));
+let { all: RULES, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8'));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
 http.createServer((q, r) => {
   let f = path.join(web, decodeURIComponent(q.url.split('?')[0]));
@@ -24,7 +24,7 @@ const spoken = [];
 const bag = (t) => new Set(t.toLowerCase().replace(/[^a-z ]/g, '').split(/ +/).filter(Boolean));
 async function onHeard(who, pcm, talkers) {
   if (who !== [...here_][0]) return; // one of them listens for all three
-  const mine = Object.values(PEOPLE).map((p) => p.nick), human = talkers.find((n) => !mine.includes(n));
+  const mine = Object.values(PEOPLE).map((p) => p.nick), human = talkers.find((n) => n !== 'You' && !mine.includes(n));
   if (!human) return; // only listen to real people, not to each other
   const now = Date.now(); const text = (await words(pcm)).trim(); console.log(who, 'heard a person in', Date.now() - now, 'ms:', text.length, 'letters');
   const b = bag(text); if (!b.size) return;
@@ -115,7 +115,7 @@ function brain(who) {
   require('readline').createInterface({ input: p.stdout }).on('line', (l) => { let o; try { o = JSON.parse(l); } catch { return; }
     if (o.type === 'assistant') { text = o.message.content.filter((c) => c.type === 'text').map((c) => c.text).join(' '); if (text && asks[0]) asks[0].ok(text); }
     if (o.type === 'result') { if (o.is_error) console.log(who, 'brain error', String(o.result).slice(0, 200)); const a = asks.shift(); if (a) a.ok(o.is_error ? '' : text); text = ''; } });
-  p.on('exit', (c) => { console.log(who, 'brain closed', c); delete brains[who]; asks.forEach((a) => a.ok('')); });
+  p.on('exit', (c) => { console.log(who, 'brain closed', c); if (brains[who] && brains[who].p === p) delete brains[who]; asks.forEach((a) => a.ok('')); });
   return (brains[who] = { p, ask: (m) => new Promise((ok) => { asks.push({ ok }); p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: m } }) + '\n'); }) });
 }
 const pick = (not) => [...here_].filter((w) => w !== not).sort((x, y) => (last[x] || 0) - (last[y] || 0))[0];
@@ -157,6 +157,13 @@ acts.enter = async (p, title, who) => {
   for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 1200)); try { await tap(p, title); break; } catch { await tap(p, 'Try again').catch(() => {}); } }
   await p.getByLabel("You're muted. Tap to talk").last().click({ timeout: 20000 });
   return acts.start(p, '', who);
+};
+// "reload": read people.json again and carry on in the room with the new characters.
+acts.reload = async () => {
+  ({ all: RULES, ...PEOPLE } = JSON.parse(fs.readFileSync(path.join(here, 'people.json'), 'utf8')));
+  for (const w of Object.keys(brains)) { const b = brains[w]; delete brains[w]; b.p.kill(); }
+  for (const w of here_) { seen[w] = 0; brain(w); }
+  turn++; busy = false; return 'reloaded';
 };
 acts.log = async () => log.slice(-25);
 (async () => {
