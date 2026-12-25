@@ -81,7 +81,9 @@ export function GroupsScreen({
   const myGroups = (schedule.groups ?? []).filter((g) => g.regular || g.mine);
   // Rooms you scheduled yourself (not group meetings): you can cancel them.
   const made = (schedule.rooms ?? []).filter((r) => r.mine && !r.groupId && r.startsAt.getTime() > now);
-  const reminders = (schedule.rooms ?? []).filter((r) => r.reminded && !r.regular && !r.mine && r.startsAt.getTime() > now);
+  // The nightly hour is one reminder for every night, so only its next one is listed.
+  const nightlyId = (schedule.rooms ?? []).find((r) => r.nightly && r.regular && r.startsAt.getTime() > now)?.id;
+  const reminders = (schedule.rooms ?? []).filter((r) => r.id === nightlyId || (r.reminded && !r.regular && !r.mine && r.startsAt.getTime() > now));
   const cancel = (room: ScheduledRoom) =>
     askFirst(
       `Cancel ${room.title}?`,
@@ -404,7 +406,7 @@ export function GroupsScreen({
                         {r.title}
                       </Text>
                       <Text variant="meta" color="textMeta">
-                        {dayAndTime(r.startsAt)}
+                        {r.nightly ? `Every ${r.startsAt.getHours() >= 17 ? 'night' : 'day'} at ${clockWords(r.startsAt)}` : dayAndTime(r.startsAt)}
                       </Text>
                     </View>
                     <Pressable

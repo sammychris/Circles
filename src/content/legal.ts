@@ -42,7 +42,7 @@ export const PRIVACY: LegalDoc = {
         'Which rooms exist, their titles, and who opened each one, so we can put people into rooms.',
         'Technical records our providers keep to run the service, such as your internet address, times you connected, and the nickname and room you used for voice.',
         'If you share a room link, it carries your nickname, so your friend sees who invited them.',
-        'Rooms you schedule and weekly groups you start or join, and reminders you set. Others only ever see how many are going, never who.',
+        'Rooms you schedule and weekly groups you start or join, and reminders you set. Others only ever see how many are going, never who. In the nightly hour, which of its rooms you went into is kept for about 3 hours, so you can get back to the same people.',
         'Invitations between you and people you saved who saved you too. Only the person invited sees who sent it.',
         "Times you book with a host, or offer as a host. Only you two can see who booked. If you ask to be told when people are here, that you asked.",
         'If you allow notifications, an address for your phone so we can send you alerts, such as an invitation. It is removed when you log out.',

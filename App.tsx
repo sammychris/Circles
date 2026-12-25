@@ -230,9 +230,12 @@ function SignedIn({
   // The room you're in is remembered the moment you're in it, not only when you leave, so a refresh or a
   // closed app never loses it (on this phone only, never support rooms).
   const [hereId, setHereId] = useState<string | null>(null);
+  // The night it belongs to, when it's a room of the nightly hour.
+  const [hereNight, setHereNight] = useState<string | null>(null);
   const onHere = useCallback(
     (room: RoomInfo) => {
       setHereId(room.id);
+      setHereNight(room.nightlyId ?? null);
       rememberHere(session.user.id, room);
       void rememberVisit(session.user.id, room);
     },
@@ -288,11 +291,14 @@ function SignedIn({
   activeNow.current = active;
   const hereNow = useRef(hereId);
   hereNow.current = hereId;
+  const nightNow = useRef(hereNight);
+  nightNow.current = hereNight;
   const openRoom = useCallback(
     (request: RoomRequest) => {
       if (!activeNow.current) return goToRoom(request);
       // The room you're already in: just open it again.
       if (request.kind === 'join' && request.roomId === hereNow.current) return setRoomShown(true);
+      if (request.kind === 'scheduled' && request.scheduledId === nightNow.current) return setRoomShown(true);
       confirmLeaveFor(() => goToRoom(request));
     },
     [goToRoom],
@@ -551,6 +557,7 @@ function SignedIn({
                 setActive(null);
                 setRoomShown(false);
                 setHereId(null);
+                setHereNight(null);
                 forgetHere();
                 // For Home's "Go back in" and "For you", kept on this phone (never support rooms).
                 if (summary) void rememberVisit(me.id, summary.room);
@@ -791,6 +798,7 @@ function SignedIn({
               onEnter={enter}
               onExplore={() => setScreen({ name: 'explore' })}
               hereId={hereId}
+              hereNight={hereNight}
               onActivity={() => setScreen({ name: 'activity' })}
             />
           </>

@@ -4,6 +4,8 @@ Claude Code updates this file at the end of every build step. Newest entries at 
 
 ## Current step
 
+**2026-12-25, lit doors and the nightly hour (Sammy: "You can add it to the system"):** Home's doors have warm light under them when people are inside, and every night at 9 pm in Lagos everyone comes in together. On the branch `claude/glow-and-nightly`, which holds everything from `claude/fix-the-rest` too, **not live**. 1 new migration (`20261024000000_nightly_hour.sql`), the room server and the app. What it is: `docs/design/pages/nightly-hour.md`; how it's built: `docs/BUILD_NOTES.md` part 26. Not checked: a real phone's reminder.
+
 **2026-12-25, everything left from both tests (Sammy: "I'd like you to fix everything"):** sessions with a server clock and a way back, support rooms that let people finish, booked times, quiet nights, starter powers, names, and the smaller faults of all six games. One branch, `claude/fix-the-rest`, with the 11 fixes and the danger button in it, **not live**. What changed: `docs/BUILD_NOTES.md` part 25. Going live: `docs/NEXT.md` 00000.
 
 **2026-12-25, the danger button (Sammy: alert me, let them block and report at once, Call 112 inside):** built on top of the 11 fixes, on the branch `claude/danger-alert`, **not live**. One press alerts the phones of `team_members`, the danger page offers Call 112 and Block and report (which takes you out of the room at once), and Me › Danger alerts is the team's list. 1 new migration (`20261021000000_danger_alerts.sql`), the room server and the app. Details: `docs/BUILD_NOTES.md` part 24. Tested with made-up people on a private copy; a real alert on a real phone is not checked yet.

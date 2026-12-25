@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 import { Bell, ChevronRight } from 'lucide-react-native';
 import { WEEKDAYS_SHORT, clockWords, dayAndTime, weeklyWords } from '../lib/when';
+import { nightlyLine } from '../rooms/nightly';
 import { canGoIn, type Group, type ScheduledRoom } from '../rooms/schedule';
 import { opacity, radius, size, space, useColors } from '../theme';
 import { Button } from './Button';
@@ -25,62 +26,75 @@ export function ScheduledRow({
   onToggle,
   onGoIn,
   disabled = false,
+  line,
+  lit = false,
+  action = 'Go in',
 }: {
   room: ScheduledRoom;
   onToggle: () => void;
   onGoIn: () => void;
   disabled?: boolean;
+  // The nightly hour on Home. `line`: instead of who hosts and how many are going. `lit`: it's on, so that
+  // line is in the main text colour and takes the clock's place.
+  line?: string;
+  lit?: boolean;
+  action?: string;
 }) {
   const colors = useColors();
   const open = canGoIn(room.startsAt);
   // One of your groups' meetings: the reminder comes with the group. (Your own rooms start with a
   // reminder you can turn off like any other.)
-  const automatic = room.regular;
-  const on = room.reminded || automatic;
+  // The nightly hour's switch is right here: one bell for every night.
+  const automatic = room.regular && !room.nightly;
+  const on = room.reminded || room.regular;
+  const detail = line ?? (room.nightly ? nightlyLine(room, open) : goingLine(room));
   const day = isToday(room.startsAt) ? null : WEEKDAYS_SHORT[room.startsAt.getDay()];
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3] }} accessible={false}>
       <View
         accessible
-        accessibilityLabel={`${dayAndTime(room.startsAt)}. ${room.title}. ${goingLine(room)}.`}
+        accessibilityLabel={`${dayAndTime(room.startsAt)}. ${room.title}. ${detail}.`}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3] }}
       >
-        <View
-          style={{
-            // One width for every time ("7:30 pm" is the widest), so the titles line up.
-            width: size.avatarList + space[5] + space[1],
-            minHeight: size.avatarList,
-            paddingHorizontal: space[2],
-            borderRadius: radius.small,
-            backgroundColor: colors.raised,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {day ? (
-            <Text variant="tiny" color="textSoft">
-              {day}
+        {/* On now, on Home: the name and who's in it matter, not the clock. */}
+        {lit ? null : (
+          <View
+            style={{
+              // One width for every time ("7:30 pm" is the widest), so the titles line up.
+              width: size.avatarList + space[5] + space[1],
+              minHeight: size.avatarList,
+              paddingHorizontal: space[2],
+              borderRadius: radius.small,
+              backgroundColor: colors.raised,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {day ? (
+              <Text variant="tiny" color="textSoft">
+                {day}
+              </Text>
+            ) : null}
+            <Text variant="metaStrong" style={{ fontVariant: ['tabular-nums'] }}>
+              {clockWords(room.startsAt)}
             </Text>
-          ) : null}
-          <Text variant="metaStrong" style={{ fontVariant: ['tabular-nums'] }}>
-            {clockWords(room.startsAt)}
-          </Text>
-        </View>
+          </View>
+        )}
         <View style={{ flex: 1, gap: space[1] }}>
           <Text variant="bodyStrong" numberOfLines={1}>
             {room.title}
           </Text>
-          <Text variant="meta" color="textMeta" numberOfLines={1}>
-            {goingLine(room)}
+          <Text variant="meta" color={lit ? 'text' : 'textMeta'} numberOfLines={line ? 2 : 1}>
+            {detail}
           </Text>
         </View>
       </View>
       {open ? (
-        <Button label="Go in" disabled={disabled} onPress={onGoIn} style={{ minWidth: size.rowAction }} />
+        <Button label={action} disabled={disabled} onPress={onGoIn} style={{ minWidth: size.rowAction }} />
       ) : (
         <Pressable
           accessibilityRole="switch"
-          accessibilityLabel={automatic ? 'Reminder on. It comes with your group.' : 'Remind me'}
+          accessibilityLabel={automatic ? 'Reminder on. It comes with your group.' : room.nightly ? 'Remind me every night' : 'Remind me'}
           accessibilityState={{ checked: on, disabled: disabled || automatic }}
           aria-checked={on}
           disabled={disabled || automatic}

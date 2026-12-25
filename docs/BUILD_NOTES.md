@@ -854,6 +854,25 @@ Sammy, after reading both test reports: "I'd like you to fix everything." Built 
 
 ---
 
+## 26. Lit doors and the nightly hour (2026-12-25)
+
+Sammy kept his own design and said yes to two ideas for someone who opens Circles alone. How they look and behave: `docs/design/pages/nightly-hour.md`. Built on top of part 25, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**How it's built**
+- The nightly hour is a weekly group that meets every day (`groups.nightly`), owned by nobody. Meetings, reminders and Go in are the ones every group already had. New: `20261024000000_nightly_hour.sql`, `src/rooms/nightly.ts`, `NightlyCard`, `DoorLight`.
+- The database picks the room, one person at a time (`nightly_room`), and holds a seat for 45 seconds while someone connects. So a rush at 9 pm fills one room before the next one opens. Who sat where is deleted after 3 hours, and only the room server can read it.
+- Lit doors come with the count Home already asks for every 30 seconds (`stats` in the room server), so there are no extra requests.
+
+**Choices Claude made** (all easy to change): 9 pm, an hour long, rooms of 8 instead of 6 so fewer people end up in a second room, and a room that waits instead of closing on someone left alone during the hour.
+
+**Checked**
+- 11 people pressing Go in at the same moment: 8 in one room, 3 in the next, nobody alone. Before, during and after the hour, a phone in New York, and full, private and support rooms.
+
+**Limits**
+- Reminders need the app on a phone with notifications allowed, and Circles opened at least once a week: a phone sets them for the next 7 nights each time. Not tested on a real phone.
+
+---
+
 ## What you need to do now (for parts 6 to 12)
 
 1. **Database:** in Supabase, open SQL Editor, then New query. On GitHub, open `supabase/migrations/20261010000000_open_test_extras.sql`, click **Copy raw file**, paste it, then click **Run**. It should say **Success**. It's safe to run again even if you ran an older copy.

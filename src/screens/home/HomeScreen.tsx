@@ -6,9 +6,11 @@ import { RoomRow } from '../../components/RoomRow';
 import { ScheduledRow } from '../../components/Scheduled';
 import { Button } from '../../components/Button';
 import { ShowSome } from '../../components/ShowSome';
+import { DoorLight } from '../../components/DoorLight';
 import { Glow } from '../../components/Glow';
 import { HelpModal } from '../../components/HelpModal';
 import { Text } from '../../components/Text';
+import { NightlyCard } from '../../components/NightlyCard';
 import { QuietNight } from '../../components/QuietNight';
 import { OpenSessionCard, useOpenSession } from '../../components/support/OpenSession';
 import { Toast } from '../../components/Toast';
@@ -18,7 +20,7 @@ import { RoomNeedsHost } from '../../components/support/RoomNeedsHost';
 import { peopleInRooms, timeWord } from '../../lib/timeOfDay';
 import { forYou, goBackRoom, loadVisits } from '../../lib/roomHistory';
 import { useScreenEdges, useTabScroll } from '../../navigation/TabBar';
-import { listOpenRoomsAt, roomStats, supportStatus, type ListedRoom, type RoomRequest, type SupportStatus } from '../../rooms/api';
+import { listOpenRoomsAt, roomStats, supportStatus, type Light, type ListedRoom, type RoomRequest, type RoomStats, type SupportStatus } from '../../rooms/api';
 import { tonight } from '../../rooms/schedule';
 import { useSchedule } from '../../rooms/useSchedule';
 import { doorColors, opacity, radius, size, space, useColors } from '../../theme';
@@ -27,20 +29,32 @@ export type DoorName = 'support' | 'play' | 'talk' | 'learn' | 'people' | 'watch
 
 type Icon = ComponentType<{ size: number; color: string; strokeWidth: number }>;
 
+// People inside, in words (the glow is never the only sign). A door whose rooms are all full isn't lit.
+function insideLine(light: Light): string {
+  if (!light.seat) return `${light.here} here, rooms full`;
+  return `${light.here} ${light.here === 1 ? 'person' : 'people'} here`;
+}
+
 function DoorTile({
   Icon,
   title,
-  line,
+  line: usual,
   tint,
+  light,
   onPress,
 }: {
   Icon: Icon;
   title: string;
   line: string;
   tint: { fg: string; bg: string };
+  // Who's behind this door right now. Never given for the support door: it says nothing about who is in.
+  light?: Light;
   onPress: () => void;
 }) {
   const colors = useColors();
+  const inside = !!light && light.here > 0;
+  const lit = inside && light.seat;
+  const line = inside ? insideLine(light) : usual;
   return (
     <Pressable
       accessibilityRole="button"
@@ -53,9 +67,11 @@ function DoorTile({
         borderRadius: radius.card,
         padding: space[4],
         justifyContent: 'space-between',
+        overflow: 'hidden',
         opacity: pressed ? opacity.pressed : 1,
       })}
     >
+      {lit ? <DoorLight /> : null}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <View
           style={{
@@ -73,7 +89,7 @@ function DoorTile({
       </View>
       <View style={{ gap: space[1] }}>
         <Text variant="heading">{title}</Text>
-        <Text variant="meta" color="textSoft" numberOfLines={1}>
+        <Text variant={lit ? 'metaStrong' : 'meta'} color={lit ? 'text' : 'textSoft'} numberOfLines={1}>
           {line}
         </Text>
       </View>
@@ -91,6 +107,8 @@ type Props = {
   onActivity: () => void;
   // The room you're in while it's minimised: it has its own bar, so it isn't suggested here.
   hereId: string | null;
+  // The night it belongs to, when it's a room of the nightly hour.
+  hereNight: string | null;
 };
 
 // Rows for "Go back in" and "For you": a room row with the reason as its line.
@@ -117,10 +135,12 @@ function Suggestion({
 
 // One house, many doors (docs/screens/01-home.png). No ember button on Home: each door page has its own
 // (the bell's small dot is a status, like the tab bar's).
-export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId }: Props) {
+export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId, hereNight }: Props) {
   const unread = useUnreadActivity(me.id);
   const colors = useColors();
-  const [people, setPeople] = useState<number | null>(null);
+  const [stats, setStats] = useState<RoomStats | null>(null);
+  // The people you could join, so this line and the doors under it always agree.
+  const people = stats ? (stats.open ?? stats.people) : null;
   const [refreshing, setRefreshing] = useState(false);
   const edges = useScreenEdges();
   const scroll = useTabScroll('home');
@@ -140,6 +160,8 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
   const tonightIds = new Set(tonight(all).map((r) => r.id));
   const soonMs = Date.now() + 48 * 60 * 60_000;
   const coming = all
+    // The nightly hour has its own card above.
+    .filter((r) => !r.nightly)
     .filter((r) => tonightIds.has(r.id) || ((r.reminded || r.regular || r.mine) && r.startsAt.getTime() < soonMs && r.startsAt.getTime() > Date.now() - 2 * 60 * 60_000))
     .sort((a, b) => Number(b.reminded || b.regular || b.mine) - Number(a.reminded || a.regular || a.mine))
     .slice(0, 2)
@@ -147,9 +169,9 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
 
   const load = useCallback(async () => {
     try {
-      setPeople((await roomStats()).people);
+      setStats(await roomStats());
     } catch {
-      setPeople(null);
+      setStats(null);
     }
     void supportStatus()
       .then(setSupport)
@@ -255,12 +277,13 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
           </Pressable>
 
           <View style={{ flexDirection: 'row', gap: space[3] }}>
-            <DoorTile Icon={Dice5} title="Games" line="Play with others" tint={doorColors.play} onPress={() => onOpen('play')} />
+            <DoorTile Icon={Dice5} title="Games" line="Play with others" tint={doorColors.play} light={stats?.doors?.play} onPress={() => onOpen('play')} />
             <DoorTile
               Icon={MessageCircle}
               title="Talk"
               line="Join a conversation"
               tint={doorColors.talk}
+              light={stats?.doors?.talk}
               onPress={() => onOpen('talk')}
             />
           </View>
@@ -270,11 +293,13 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
               title="Learn"
               line="Languages and skills"
               tint={doorColors.learn}
+              light={stats?.doors?.learn}
               onPress={() => onOpen('learn')}
             />
             {/* Friends live in the People tab; this spot is Watch Together (Sammy, 2026-10-12). */}
             <DoorTile Icon={Tv} title="Watch" line="Watch together, soon" tint={doorColors.people} onPress={() => onOpen('watch')} />
           </View>
+          <NightlyCard rooms={all} light={stats?.nightly ?? null} hereNight={hereNight} onToggle={(r) => void schedule.toggleReminder(r).then(setNote)} onEnter={onEnter} />
         </View>
 
         {back ? (
@@ -319,7 +344,7 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
           </View>
         ) : null}
 
-        {people === 0 && coming.length === 0 ? <QuietNight me={me} door="talk" onEnter={onEnter} /> : null}
+        {people === 0 && coming.length === 0 ? <QuietNight me={me} door="talk" onEnter={onEnter} withNightly={false} /> : null}
 
         <View style={{ gap: space[3] }}>
           <Text variant="meta" color="textSoft">

@@ -163,6 +163,31 @@ function pickRoom(
   return fits[0] ?? null;
 }
 
+// Home's lit doors: who is inside behind each door, counted the way this person would find it. The same
+// rooms the door's own list shows: never support rooms (they're not even looked up for this), never
+// invite-only ones, never one with somebody blocked, either way. Yourself isn't company, so you're not in
+// `here`. `seat`: at least one of those rooms has room for one more. `open` is everyone in these rooms, you
+// included, for the line at the top. `nightly`: the same for the nightly hour.
+type LitRoom = { door: Door; capacity: number; private?: boolean; nightly_id?: string | null; people: string[] };
+type Light = { here: number; seat: boolean };
+function doorLights(rooms: LitRoom[], me: string, avoid: Set<string>): { open: number; doors: Record<'talk' | 'play' | 'learn', Light>; nightly: Light } {
+  const off = (): Light => ({ here: 0, seat: false });
+  const doors = { talk: off(), play: off(), learn: off() };
+  const nightly = off();
+  let open = 0;
+  for (const room of rooms) {
+    if (room.door === 'support' || room.private || room.people.some((p) => avoid.has(p))) continue;
+    open += room.people.length;
+    const others = room.people.filter((p) => p !== me).length;
+    if (others === 0) continue;
+    for (const light of room.nightly_id ? [doors[room.door], nightly] : [doors[room.door]]) {
+      light.here += others;
+      light.seat ||= others < room.capacity;
+    }
+  }
+  return { open, doors, nightly };
+}
+
 // Start something: the topics a Talk room can have, and the room sizes people can choose.
 const TOPICS = ['football', 'music', 'movies', 'faith', 'relationships', 'work', 'money', 'politics', 'tech', 'other'];
 const SIZES = [4, 5, 6];
@@ -178,7 +203,7 @@ const LOOKALIKES: Record<string, string> = {
 const RESERVED_JOINED = [
   'circles', 'official', 'moderator', 'someonetotalkto', 'crisis', 'helpline', 'hotline', 'therapist', 'therapy',
   'counsellor', 'counselor', 'counselling', 'counseling', 'suicide', 'selfharm', 'trainedhost', 'trainedlistener',
-  'supportgroup', 'supportroom', 'peersupport',
+  'supportgroup', 'supportroom', 'peersupport', 'nightlyhour',
 ];
 const RESERVED_WORDS = /\b(admin|administrator|mod|mods|staff|host)\b/;
 // l, 1 and I look the same, so "CircIes" is "Circles".
@@ -536,14 +561,14 @@ Deno.serve(async (req) => {
     if (edge) edge.waitUntil(ringing);
     const { data: rooms } = await admin
       .from('rooms')
-      .select('id, livekit_room_name, door, custom, created_at, active_at')
+      .select('id, livekit_room_name, door, capacity, private, nightly_id, custom, created_at, active_at')
       .eq('status', 'open');
     const counted = (rooms ?? []).filter((r) => r.door !== 'support');
-    const people = await peopleOrNone(counted.map((r) => r.livekit_room_name as string));
+    const [people, avoid] = await Promise.all([peopleOrNone(counted.map((r) => r.livekit_room_name as string)), avoidList()]);
     await trackCustomRooms(counted as Tracked[], people);
     let total = 0;
     people.forEach((list) => (total += list.length));
-    return json({ people: total, rooms: people.size });
+    return json({ people: total, rooms: people.size, ...doorLights(counted.map((r) => ({ ...r, people: people.get(r.livekit_room_name as string) ?? [] })) as LitRoom[], user.id, avoid) });
   }
 
   // Is any trained host in a support room or online to open one? A yes/no only: never who, never how many.
@@ -1213,9 +1238,10 @@ Deno.serve(async (req) => {
     private?: boolean;
     created_by?: string | null;
     live_at?: string | null;
+    nightly_id?: string | null;
     livekit_room_name: string;
   };
-  const ROOM_FIELDS = 'id, door, mood, topic, language, level, title, capacity, status, custom, private, kind, created_by, live_at, created_at, active_at, livekit_room_name';
+  const ROOM_FIELDS = 'id, nightly_id, door, mood, topic, language, level, title, capacity, status, custom, private, kind, created_by, live_at, created_at, active_at, livekit_room_name';
   // A one-on-one: how long is left (only for the two people in it).
   type Session = { seconds_left: number; paused: boolean; danger: boolean; open: boolean; request_id: string };
   let session = null as Session | null;
@@ -1275,13 +1301,17 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (!s || s.cancelled) return json({ error: 'This room has ended', status: 'ended' }, 410);
     // Someone Sammy removed: their rooms don't open.
-    const { data: hostBan } = await admin.from('bans').select('until').eq('user_id', s.created_by).maybeSingle();
+    const { data: hostBan } = s.created_by
+      ? await admin.from('bans').select('until').eq('user_id', s.created_by).maybeSingle()
+      : { data: null };
     if (hostBan && (!hostBan.until || Date.parse(hostBan.until as string) > Date.now())) {
       return json({ error: 'This room has ended', status: 'ended' }, 410);
     }
+    let nightly = false;
     if (s.group_id) {
-      const { data: g } = await admin.from('groups').select('ended_at').eq('id', s.group_id).maybeSingle();
+      const { data: g } = await admin.from('groups').select('ended_at, nightly').eq('id', s.group_id).maybeSingle();
       if (!g || g.ended_at) return json({ error: 'This room has ended', status: 'ended' }, 410);
+      nightly = !!g.nightly;
     }
     // Private ones: only the person who set it, its regulars, people with a reminder for it, and people invited.
     if (s.private && s.created_by !== user.id) {
@@ -1304,7 +1334,22 @@ Deno.serve(async (req) => {
     if (window === 'not_yet') return json({ error: 'Not open yet', status: 'not_yet', startsAt: s.starts_at }, 409);
     if (window === 'ended') return json({ error: 'This room has ended', status: 'ended' }, 410);
 
-    if (s.room_id) {
+    if (nightly) {
+      // The nightly hour: as many rooms as it takes. The database picks, one person at a time, so a rush at
+      // 9 pm fills one room before the next opens and nobody is left on their own (nightly_room).
+      const { data: open } = await admin.from('rooms').select('id, livekit_room_name').eq('nightly_id', s.id).eq('status', 'open');
+      const people = await peopleOrNone((open ?? []).map((r) => r.livekit_room_name as string));
+      const { data: id, error } = await admin.rpc('nightly_room', {
+        p_scheduled: s.id,
+        p_user: user.id,
+        p_here: Object.fromEntries((open ?? []).map((r) => [r.id, people.get(r.livekit_room_name as string) ?? []])),
+        p_avoid: [...avoid],
+        p_removed: [...removedFrom],
+      });
+      const { data } = error ? { data: null } : await admin.from('rooms').select(ROOM_FIELDS).eq('id', id as string).maybeSingle();
+      if (!data) return json({ error: 'Could not open a room' }, 500);
+      room = data as RoomRow;
+    } else if (s.room_id) {
       const { data } = await admin.from('rooms').select(ROOM_FIELDS).eq('id', s.room_id).maybeSingle();
       if (data && data.status === 'open') room = data as RoomRow;
     }
@@ -1548,6 +1593,10 @@ Deno.serve(async (req) => {
     );
   }
 
+  // In the nightly hour the app keeps someone's room open while they wait, so it needs to know the start.
+  const { data: night } = room.nightly_id
+    ? await admin.from('scheduled_rooms').select('starts_at').eq('id', room.nightly_id).maybeSingle()
+    : { data: null };
   // The ticket only lets this person into this one room, for ten minutes. The nickname is the only name in it.
   const token = new AccessToken(apiKey, apiSecret, {
     identity: user.id,
@@ -1590,6 +1639,8 @@ Deno.serve(async (req) => {
       endsAt: session ? new Date(Date.now() + session.seconds_left * 1000).toISOString() : null,
       sessionId: session?.request_id ?? null,
       started,
+      nightlyId: room.nightly_id ?? null,
+      nightlyAt: night?.starts_at ?? null,
     },
     isHost,
   });

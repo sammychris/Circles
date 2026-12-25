@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { allowReminders, reminderNote, syncReminders } from '../lib/reminders';
-import { listGroups, setReminder, upcomingRooms, type Group, type ScheduledRoom } from './schedule';
+import { alertsWork } from '../lib/push';
+import { markNightly } from './nightly';
+import { listGroups, nightlyHour, remindNightly, setReminder, upcomingRooms, type Group, type ScheduledRoom } from './schedule';
 
 // Scheduled rooms (and, when asked, weekly groups) for a page, kept fresh every minute. Each load
 // also brings this phone's reminders up to date. Remind me flips straight away and undoes itself if
@@ -12,9 +14,15 @@ export function useSchedule(userId: string, withGroups = false) {
 
   const load = useCallback(async () => {
     try {
-      const [r, g] = await Promise.all([upcomingRooms(), withGroups ? listGroups() : Promise.resolve(null)]);
+      const [found, g, hour] = await Promise.all([
+        upcomingRooms(),
+        withGroups ? listGroups() : Promise.resolve(null),
+        nightlyHour().catch(() => null),
+      ]);
+      const r = markNightly(found, hour);
       setRooms(r);
-      if (g) setGroups(g);
+      // The nightly hour has its own place, so it's never listed as a group.
+      if (g) setGroups(g.filter((x) => x.id !== hour?.groupId));
       setFailed(false);
       void syncReminders(userId, r);
     } catch {
@@ -38,6 +46,24 @@ export function useSchedule(userId: string, withGroups = false) {
   // Returns a short note for the page to show: done, notifications are off, or it didn't work.
   const toggleReminder = useCallback(
     async (room: ScheduledRoom): Promise<string> => {
+      // The nightly hour: one switch for every night.
+      if (room.nightly && room.groupId) {
+        const { groupId } = room;
+        const on = !room.regular;
+        const every = (value: boolean) => setRooms((list) => (list ?? []).map((r) => (r.groupId === groupId ? { ...r, regular: value } : r)));
+        every(on);
+        try {
+          await remindNightly(on);
+          const allowed = on && (await allowReminders());
+          void load();
+          if (!on) return 'No more reminders for the nightly hour.';
+          if (!alertsWork) return 'Set. The reminder comes to the Circles app on your phone.';
+          return allowed ? "We'll remind you every night, 15 minutes before." : reminderNote(false);
+        } catch {
+          every(!on);
+          return "That didn't work. Check that you're online.";
+        }
+      }
       const on = !room.reminded;
       flip(room.id, on);
       try {

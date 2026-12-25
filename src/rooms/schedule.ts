@@ -21,6 +21,10 @@ export type ScheduledRoom = {
   reminded: boolean;
   regular: boolean;
   mine: boolean;
+  // The nightly hour (nightly.ts): Circles' own, every night. `atHome`: its time where it's set ("9 pm in
+  // Lagos"), only when this phone's clock says something else.
+  nightly?: boolean;
+  atHome?: string | null;
 };
 
 export type Group = {
@@ -92,6 +96,19 @@ export async function upcomingRooms(untilMs = 8 * 24 * 60 * 60 * 1000): Promise<
   const { data, error } = await supabase.rpc('upcoming_rooms', { p_until: new Date(Date.now() + untilMs).toISOString() });
   if (error) throw error;
   return ((data as Row[]) ?? []).map(toRoom);
+}
+
+// Which group is the nightly hour, and its time at home. Null when it's off, or can't be read.
+export type NightlyHour = { groupId: string; time: string; timeZone: string };
+export async function nightlyHour(): Promise<NightlyHour | null> {
+  const { data, error } = await supabase.rpc('nightly_hour');
+  const r = error ? null : ((data as Row[] | null) ?? [])[0];
+  return r ? { groupId: r.group_id as string, time: String(r.start_time).slice(0, 5), timeZone: r.time_zone as string } : null;
+}
+
+export async function remindNightly(on: boolean): Promise<void> {
+  const { error } = await supabase.rpc('remind_nightly', { p_on: on });
+  if (error) throw error;
 }
 
 export async function listGroups(): Promise<Group[]> {

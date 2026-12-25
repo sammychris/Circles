@@ -7,18 +7,20 @@ Last updated 2026-12-25.
 
 ## 00000. Waiting to go live: everything from both tests, as one version (2026-12-25)
 
-What it is: `docs/BUILD_NOTES.md` parts 23, 24 and 25, on the branch `claude/fix-the-rest`. It holds the 11 main fixes and the danger button too, so **only this branch is merged**. Nothing is live until Sammy says yes. In this order:
+What it is: `docs/BUILD_NOTES.md` parts 23 to 26, on the branch `claude/glow-and-nightly`. It holds `claude/fix-the-rest`, the 11 main fixes and the danger button too, so **only this branch is merged**. Nothing is live until Sammy says yes. In this order:
 
-1. **Database:** `npx supabase db push`. Four new files: `20261020000000_login_tries.sql`, `20261021000000_danger_alerts.sql`, `20261022000000_sessions_and_nights.sql`, `20261023000000_impostor_turns.sql`. They only add, and can run twice.
+1. **Database:** `npx supabase db push`, always before step 3. Five new files: `20261020000000_login_tries.sql`, `20261021000000_danger_alerts.sql`, `20261022000000_sessions_and_nights.sql`, `20261023000000_impostor_turns.sql`, `20261024000000_nightly_hour.sql`. They only add, and can run twice. The nightly hour starts by itself at 9 pm in Lagos; to change it: `select public.set_nightly_hour('20:00');`
 2. **Who gets danger alerts:** the one row in 0000 below, step 2.
 3. **Room server:** `npx supabase functions deploy livekit-token --use-api`.
 4. **App, straight after:** `npx expo export --platform web` and `npx eas-cli deploy --prod`, then `npx eas-cli update --channel preview --environment development --message "Fixes from both tests"`. No new build is needed.
+
+**Trying the new app on Sammy's computer before steps 1 and 3:** it opens, and rooms work, but it talks to the real, live database: real accounts and real rooms. The lit doors and the nightly hour stay hidden and other new buttons don't work, because the live side doesn't know them yet. So do steps 1 to 3 first, try the app on the computer, then step 4.
 
 **Between steps 3 and 4** older apps keep working, except that changing a password says it didn't work: the new server asks for the present one. People in one room should have the same version, or a game can still end when its starter leaves.
 
 **To undo:** republish the previous app update and web deployment, and deploy the previous room server. The new tables can stay.
 
-**Then check on two real phones:** voice after a dropped call, a danger alert, a "someone's here" alert, a booked-time reminder, Android's Back button.
+**Then check on two real phones:** voice after a dropped call, a danger alert, a "someone's here" alert, the nightly hour's reminder, a booked-time reminder, Android's Back button.
 
 **Waiting for Sammy:** the game rule questions, whether to open with listeners or therapists, free or paid, and a checked crisis line.
 

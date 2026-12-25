@@ -148,6 +148,8 @@ export const effects = {
   emberGlow: 'rgba(244, 161, 78, 0.22)',
   roomGlow: 'rgba(244, 161, 78, 0.20)',
   roomGlowEdge: 'rgba(244, 161, 78, 0.06)',
+  // The whole lit door, a touch warmer than an unlit one.
+  doorWarmth: 'rgba(244, 161, 78, 0.05)',
   // Design direction › The table slot: 0 0 48px 8px rgba(244,161,78,0.10), for the web.
   tableGlowWeb: '0 0 48px 8px rgba(244, 161, 78, 0.10)',
 } as const;
@@ -217,6 +219,10 @@ export const glowStops = Object.assign(
   ],
   { color: night.ember },
 );
+
+// Light from under a door with people inside: the lamp's glow, centred on the bottom edge and wider than
+// the card, over a thin bright sill (tokens.json › doorLight).
+export const doorLight = { spread: 1.7, strength: 1.7, sill: 2, sillOpacity: 0.7 } as const;
 
 // The table card: lifted like a sheet, with a faint ember glow, "lit by the lamp" (design direction › The table slot).
 export const tableCard = { shadowRadius: 48, shadowOpacity: 0.1, elevation: 6 } as const;

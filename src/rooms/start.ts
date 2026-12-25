@@ -37,7 +37,7 @@ const LOOKALIKES: Record<string, string> = {
 const RESERVED_JOINED = [
   'circles', 'official', 'moderator', 'someonetotalkto', 'crisis', 'helpline', 'hotline', 'therapist', 'therapy',
   'counsellor', 'counselor', 'counselling', 'counseling', 'suicide', 'selfharm', 'trainedhost', 'trainedlistener',
-  'supportgroup', 'supportroom', 'peersupport',
+  'supportgroup', 'supportroom', 'peersupport', 'nightlyhour',
 ];
 const RESERVED_WORDS = /\b(admin|administrator|mod|mods|staff|host)\b/;
 // l, 1 and I look the same, so "CircIes" is "Circles".

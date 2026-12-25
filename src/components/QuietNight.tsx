@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { ALERTS_NEED_PHONE, alertsWork, turnOnAlerts } from '../lib/push';
 import type { RoomRequest } from '../rooms/api';
+import { nightlyNext } from '../rooms/nightly';
+import { canGoIn } from '../rooms/schedule';
 import { useSchedule } from '../rooms/useSchedule';
 import { tellMeWhenSomeoneIsHere } from '../support/api';
 import { radius, space, useColors } from '../theme';
@@ -12,14 +14,27 @@ import { Text } from './Text';
 const WHERE = { talk: 'a talk room', play: 'a game room', learn: 'a practice room' };
 
 // Nobody's in right now: the next set time to come back for, and one alert when someone goes in, so a
-// quiet night isn't a dead end.
-export function QuietNight({ me, door, onEnter }: { me: { id: string }; door: 'talk' | 'play' | 'learn'; onEnter: (r: RoomRequest) => void }) {
+// quiet night isn't a dead end. The nightly hour counts for every door, unless the page already shows it.
+export function QuietNight({
+  me,
+  door,
+  onEnter,
+  withNightly = true,
+}: {
+  me: { id: string };
+  door: 'talk' | 'play' | 'learn';
+  onEnter: (r: RoomRequest) => void;
+  withNightly?: boolean;
+}) {
   const colors = useColors();
   const schedule = useSchedule(me.id);
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const next = (schedule.rooms ?? []).find((r) => r.door === door && r.startsAt.getTime() > Date.now()) ?? null;
+  const own = (schedule.rooms ?? []).find((r) => !r.nightly && r.door === door && r.startsAt.getTime() > Date.now()) ?? null;
+  const nightly = withNightly ? nightlyNext(schedule.rooms ?? []) : null;
+  // Whichever comes first.
+  const next = own && (!nightly || own.startsAt < nightly.startsAt) ? own : nightly;
   const tellMe = async () => {
     if (!alertsWork) return setNote(ALERTS_NEED_PHONE);
     setBusy(true);
@@ -42,7 +57,7 @@ export function QuietNight({ me, door, onEnter }: { me: { id: string }; door: 't
       {next ? (
         <View>
           <Text variant="metaStrong" color="textSoft">
-            Next set time
+            {canGoIn(next.startsAt) ? 'On now' : 'Next set time'}
           </Text>
           <ScheduledRow
             room={next}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AppState, Linking, Platform, Pressable, ScrollView, Share, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertTriangle, ChevronDown, ChevronUp, Dice5, MoreHorizontal, Flag, Hand, Hash, Heart, Mic, MicOff, SquarePlus, LogOut, MessageCircle, Shield, X } from 'lucide-react-native';
@@ -71,6 +71,8 @@ import type { Person } from '../voice/useVoiceRoom';
 import { MOOD_STYLE } from '../rooms/moods';
 import { levelLabel } from '../rooms/learn';
 import { topicLabel } from '../rooms/start';
+import { clockWords } from '../lib/when';
+import { nightlyOn } from '../rooms/nightly';
 import { canTalk, clock, roomPhase, secondsLeft } from '../rooms/phase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HostCardSheet, RequestSheet } from '../components/support/HostCardSheet';
@@ -160,7 +162,16 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   const hostPresent = people.some((p) => p.isHost);
   // While reconnecting, keep the room as it was: a short blip shouldn't start a countdown or mute anyone.
   const oneOnOne = !!room?.oneOnOne;
-  const freshPhase = status === 'connected' ? roomPhase({ count: people.length, everLive, isSupport, hostPresent, oneOnOne }) : null;
+  // In the nightly hour people keep coming in, so someone left alone waits: the room isn't closed on them.
+  const nightlyAt = useMemo(() => (room?.nightlyAt ? new Date(room.nightlyAt) : null), [room?.nightlyAt]);
+  const [, hourOver] = useState(0);
+  const moreComing = !!nightlyAt && nightlyOn(nightlyAt);
+  useEffect(() => {
+    if (!nightlyAt || !moreComing) return;
+    const timer = setInterval(() => hourOver((n) => n + 1), 15_000);
+    return () => clearInterval(timer);
+  }, [nightlyAt, moreComing]);
+  const freshPhase = status === 'connected' ? roomPhase({ count: people.length, everLive, isSupport, hostPresent, oneOnOne, moreComing }) : null;
   if (freshPhase) lastPhase.current = freshPhase;
   const phase = status === 'reconnecting' ? lastPhase.current : freshPhase;
   // Talking, chat and the table are on: the room is live, or a support room finishing without its host.
@@ -731,8 +742,13 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       ? hostPresent
         ? { title: 'A quiet room is opening', body: 'Talking starts when three people are here. ' + (people.some((p) => p.isMe && p.isHost) ? 'You can type to people as they come in.' : 'You can type to the host while you wait.') }
         : { title: 'Waiting for a host', body: 'Support rooms always have a trained host. Mics stay off until one is here.' }
-      : // Said once, in the circle ("Waiting for players · 1 of 6"); Invite friends is the thing to do.
-        null;
+      : nightlyAt && moreComing
+        ? {
+            title: Date.now() < nightlyAt.getTime() ? `It starts at ${clockWords(nightlyAt)}` : 'People are still coming',
+            body: 'The next one in comes to you.',
+          }
+        : // Said once, in the circle ("Waiting for players · 1 of 6"); Invite friends is the thing to do.
+          null;
   } else if (phase === 'countdown') {
     message = isSupport
       ? { title: 'Everyone else has gone', body: 'If they come back in the next two minutes, you can carry on.' }

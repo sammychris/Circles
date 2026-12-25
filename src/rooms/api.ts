@@ -24,6 +24,9 @@ export type RoomInfo = {
   sessionId?: string | null;
   // A support room that already had its host and three people when you came in: it's on.
   started?: boolean;
+  // A room of the nightly hour: which night, and when that hour starts.
+  nightlyId?: string | null;
+  nightlyAt?: string | null;
 };
 
 export type RoomTicket = { token: string; url: string; roomName: string; room: RoomInfo; isHost: boolean };
@@ -209,8 +212,19 @@ export async function listOpenRoomsAt(doors: Exclude<Door, 'support'>[]): Promis
   return lists.flat();
 }
 
-export async function roomStats(): Promise<{ people: number; rooms: number }> {
-  return call<{ people: number; rooms: number }>({ action: 'stats' });
+// Home's lit doors: how many people you'd find behind a door (never support, never who, not counting
+// you), and whether there's a seat. `open`: everyone in rooms you could find, you included.
+export type Light = { here: number; seat: boolean };
+export type RoomStats = {
+  people: number;
+  rooms: number;
+  // Not sent by a room server from before 2026-12-25: then nothing glows.
+  open?: number;
+  doors?: Record<Exclude<Door, 'support'>, Light>;
+  nightly?: Light;
+};
+export async function roomStats(): Promise<RoomStats> {
+  return call<RoomStats>({ action: 'stats' });
 }
 
 // Raise or lower your hand. The room server sets it, so nobody can change anything else about themselves.

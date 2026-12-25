@@ -20,6 +20,8 @@ export type PhaseInput = {
   hostPresent: boolean;
   // A one-on-one with a vetted host: the host and one person (CIRCLES_INTENT.md › Support).
   oneOnOne?: boolean;
+  // The nightly hour is on: people are still coming, so someone left alone waits instead of the room closing.
+  moreComing?: boolean;
 };
 
 export function minPeopleFor(isSupport: boolean, oneOnOne = false): number {
@@ -27,11 +29,11 @@ export function minPeopleFor(isSupport: boolean, oneOnOne = false): number {
   return isSupport ? rules.supportMinPeople : rules.roomMinPeople;
 }
 
-export function roomPhase({ count, everLive, isSupport, hostPresent, oneOnOne = false }: PhaseInput): RoomPhase {
+export function roomPhase({ count, everLive, isSupport, hostPresent, oneOnOne = false, moreComing = false }: PhaseInput): RoomPhase {
   const enoughPeople = count >= minPeopleFor(isSupport, oneOnOne);
   const hosted = !isSupport || hostPresent;
   if (enoughPeople && hosted) return 'live';
-  if (!everLive) return 'waiting';
+  if (!everLive || moreComing) return 'waiting';
   // A support room that has started carries on with two.
   if (isSupport && !oneOnOne && count >= 2) return hosted ? 'live' : 'finishing';
   return 'countdown';
