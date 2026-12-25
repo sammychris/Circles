@@ -36,7 +36,7 @@ The report sheet says it first, under its title: "The message and a few around i
 
 ## Added to the design
 All from existing tokens, except one number:
-- **Bubble** (`tokens.json › bubble`): at most 82% wide. Yours on the right on `raised`, theirs on the left on `surface`, so side and shade both say whose it is. No ember: that belongs to Send.
+- **Bubble** (`tokens.json › bubble`): at most 82% wide. Yours on the right in soft lamplight (`emberTint`, hairline `emberSoft`), theirs on the left in quiet dark grey (`surface`, hairline `raised`), so side and colour both say whose it is (Sammy, 2026-12-25: "the color should be a bit different"). The tint isn't an ember element: full ember belongs to Send. Text is `text` on both.
 - **Composer:** the room chat's text box and round Send button, now one part used by both.
 - **"2 new"** in words on a row, never only a dot.
 - **No padlock** in a chat: messages aren't locked end to end, so nothing should look as if they were. A clock beside "deleted after 30 days", an open door beside "while you're both in this room".

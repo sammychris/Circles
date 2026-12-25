@@ -247,7 +247,7 @@ export function PrivateChatView({ me, person, room = null, onReport, onBlock, on
   );
 }
 
-// One message. Whose it is shows by side, by shade, and in words for screen readers.
+// One message. Whose it is shows by side, by colour (yours in lamplight, theirs in quiet grey), and in words for screen readers.
 function Bubble({
   mine,
   name,
@@ -279,9 +279,9 @@ function Bubble({
           paddingHorizontal: space[4],
           paddingVertical: space[2],
           borderRadius: radius.card,
-          backgroundColor: text === null ? 'transparent' : mine ? colors.raised : colors.surface,
+          backgroundColor: text === null ? 'transparent' : mine ? colors.emberTint : colors.surface,
           borderWidth: border.hairline,
-          borderColor: text === null ? 'transparent' : colors.raised,
+          borderColor: text === null ? 'transparent' : mine ? colors.emberSoft : colors.raised,
           opacity: pressed ? opacity.pressed : 1,
         })}
       >
