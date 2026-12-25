@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Bell, Lock, Plus } from 'lucide-react-native';
+import { Bell, ChevronRight, Lock, Plus } from 'lucide-react-native';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { FilterChip } from '../../components/FilterChip';
@@ -22,6 +22,7 @@ import { canGoIn, cancelScheduled, setReminder, type Group, type ScheduledRoom }
 import { askFirst } from '../../lib/ask';
 import { allowReminders, reminderNote } from '../../lib/reminders';
 import { alertsAllowed, turnOnAlerts } from '../../lib/push';
+import { TITLE_MAX } from '../../rooms/start';
 import { useSchedule } from '../../rooms/useSchedule';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
 
@@ -61,6 +62,8 @@ export function GroupsScreen({
   const [side, setSide] = useState(show);
   // The + at the top: what you can start from here.
   const [adding, setAdding] = useState(false);
+  // A friend's name, tapped.
+  const [friend, setFriend] = useState<PersonRef | null>(null);
   const schedule = useSchedule(me.id, true);
   // Invite a friend: a link to Circles, for someone who isn't a friend here yet.
   const shareCircles = async () => {
@@ -292,10 +295,19 @@ export function GroupsScreen({
                     items={people}
                     noun="friends"
                     render={(p) => (
-                      <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: size.minTarget + space[2] }}>
+                      <Pressable
+                        key={p.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${p.nickname}. Start a room together`}
+                        onPress={() => setFriend(p)}
+                        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: size.minTarget + space[2], opacity: pressed ? opacity.pressed : 1 })}
+                      >
                         <Avatar userId={p.id} nickname={p.nickname} diameter={size.avatarList} />
-                        <Text variant="bodyStrong">{p.nickname}</Text>
-                      </View>
+                        <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
+                          {p.nickname}
+                        </Text>
+                        <ChevronRight size={size.icon} color={colors.textMeta} strokeWidth={size.iconStroke} />
+                      </Pressable>
                     )}
                   />
                 </View>
@@ -425,6 +437,35 @@ export function GroupsScreen({
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: space[4] }} pointerEvents="none">
         <Toast message={toast} onDone={() => setToast(null)} />
       </View>
+      <Sheet visible={!!friend} onClose={() => setFriend(null)}>
+        {friend ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+              <Avatar userId={friend.id} nickname={friend.nickname} diameter={size.avatarRoom} />
+              <View style={{ flex: 1, gap: space[1] }}>
+                <Text variant="title" accessibilityRole="header" numberOfLines={1}>
+                  {friend.nickname}
+                </Text>
+                <Text variant="body" color="textSoft">
+                  Open a room for the two of you. They get an invitation, and only people you invite can join.
+                </Text>
+              </View>
+            </View>
+            <View style={{ gap: space[3] }}>
+              <Button
+                label={`Invite ${friend.nickname} to a room`}
+                variant="primary"
+                onPress={() => {
+                  const f = friend;
+                  setFriend(null);
+                  onEnter({ kind: 'create', door: 'talk', title: `${nickname} and ${f.nickname}`.slice(0, TITLE_MAX), topic: null, capacity: 6, private: true, invite: [f.id] });
+                }}
+              />
+              <Button label="Close" variant="quiet" onPress={() => setFriend(null)} />
+            </View>
+          </>
+        ) : null}
+      </Sheet>
       <Sheet visible={adding} onClose={() => setAdding(false)}>
         <Text variant="title" accessibilityRole="header">
           New

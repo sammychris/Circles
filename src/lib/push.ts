@@ -11,6 +11,9 @@ import { supabase } from './supabase';
 const KEY = 'circles.pushToken';
 const CHANNEL = 'invitations';
 const supported = Platform.OS !== 'web';
+// Alerts only reach the phone app; a browser can't get them, so pages say that instead of blaming the phone.
+export const alertsWork = supported;
+export const ALERTS_NEED_PHONE = "Alerts come to the Circles app on your phone, and this is the web version. Open Circles on your phone and tap this there.";
 
 // Saves this phone's address if notifications are allowed. Quietly does nothing otherwise, or when
 // Firebase isn't set up in this build yet.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BadgeCheck, ChevronRight, Heart, Lock, Shield } from 'lucide-react-native';
@@ -12,13 +12,17 @@ import { ReportSheet } from '../../components/ReportSheet';
 import type { Blocked } from '../../lib/safety';
 import { unsavePerson } from '../../lib/people';
 import { HostCardSheet, RequestSheet } from '../../components/support/HostCardSheet';
+import { BookTimeSheet, BookedTimes } from '../../components/support/HostTimes';
+import { OpenSessionCard, useOpenSession } from '../../components/support/OpenSession';
+import { AgeScreen } from '../AgeScreen';
+import { Notice } from '../../components/Notice';
 import { Text } from '../../components/Text';
 import { Toast } from '../../components/Toast';
-import { turnOnAlerts } from '../../lib/push';
+import { ALERTS_NEED_PHONE, alertsWork, turnOnAlerts } from '../../lib/push';
+import { dayAndTime } from '../../lib/when';
 import { listSupportRooms, supportStatus, type RoomRequest, type SupportRoom } from '../../rooms/api';
 import {
   BADGE,
-  OneOnOneError,
   cancelRequest,
   hostName,
   listOneOnOneHosts,
@@ -26,12 +30,16 @@ import {
   notifyWhenHostOn,
   priceWords,
   requestOneOnOne,
+  OneOnOneError,
+  askWords,
+  nextSupportRooms,
   type HostCard,
   type MyRequest,
+  type NextRoom,
 } from '../../support/api';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
 
-type Props = { me: { id: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void };
+type Props = { me: { id: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onBecomeHost: () => void; onAgeSaved: () => void };
 
 // A one-on-one request waiting for its host's answer, kept on this phone so leaving the page doesn't lose it.
 const WAITING_KEY = 'circles.oneOnOne';
@@ -39,7 +47,10 @@ const WAITING_KEY = 'circles.oneOnOne';
 // "Someone to talk to" (support-section-spec.md; CIRCLES_INTENT.md › Support). Two ways in: free support
 // rooms with a host (3 people before anyone talks), and optional one-on-one with a trusted host or a
 // professional. Nobody, not even friends, ever sees that someone is here.
-export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) {
+export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSaved }: Props) {
+  // The 18+ answer is asked right here when it's missing, and the ask carries on after it.
+  const [ageFor, setAgeFor] = useState<HostCard | null>(null);
+  const answered = useRef(false);
   const colors = useColors();
   const [status, setStatus] = useState<{ hostInRoom: boolean; iAmHost: boolean } | null>(null);
   const [rooms, setRooms] = useState<SupportRoom[] | null>(null);
@@ -48,6 +59,12 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
   const [helpOpen, setHelpOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // An answer they have to read stays at the top until they close it.
+  const [note, setNote] = useState<string | null>(null);
+  const { session, check: checkSession } = useOpenSession();
+  const [next, setNext] = useState<NextRoom[]>([]);
+  const [booking, setBooking] = useState<HostCard | null>(null);
+  const [bookedAgain, setBookedAgain] = useState(0);
   const [card, setCard] = useState<HostCard | null>(null);
   const [asking, setAsking] = useState<HostCard | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,6 +81,9 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
       setRooms(r);
       setHosts(h);
       setFailed(false);
+      void nextSupportRooms()
+        .then(setNext)
+        .catch(() => {});
     } catch {
       setFailed(true);
     }
@@ -98,7 +118,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
         if (r?.status === 'accepted' && r.roomId && r.endsAt && Date.parse(r.endsAt) > Date.now()) {
           onEnter({ kind: 'join', roomId: r.roomId, oneOnOneId: waitingId });
         } else if (r && (r.status === 'declined' || r.status === 'expired')) {
-          setToast(`${r.hostNickname} isn't available right now. Try another host?`);
+          setNote(`${r.hostNickname} isn't available right now. It has nothing to do with you. You can ask another host, or book a time.`);
         }
       } catch {
         // Checked again in a moment.
@@ -121,21 +141,9 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
       setWaiting(null);
       setWaitingId(id);
     } catch (e) {
-      const code = e instanceof OneOnOneError ? e.code : 'other';
       setAsking(null);
-      setToast(
-        code === 'adults_only'
-          ? 'One-on-one is for people 18 and over. Tap Come in or join any room first, and answer the age question there.'
-          : code === 'already_waiting'
-          ? "You're already waiting for an answer."
-          : code === 'payment_needed'
-            ? "Paying in the app is coming soon, so paid sessions can't be booked yet."
-            : code === 'too_many'
-              ? "You've asked a few times. Try again in a while."
-              : code === 'not_available'
-                ? `${hostName(c)} isn't available right now. Try another host?`
-                : "That didn't work. Check that you're online.",
-      );
+      if (e instanceof OneOnOneError && e.code === 'adults_only' && !answered.current) return setAgeFor(c);
+      setNote(askWords(e, hostName(c)));
       void load();
     } finally {
       setBusy(false);
@@ -143,19 +151,37 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
   };
 
   const notifyMe = async () => {
+    if (!alertsWork) {
+      setNote(ALERTS_NEED_PHONE);
+      return;
+    }
     try {
       const allowed = await turnOnAlerts();
       if (!allowed) {
-        setToast("Your phone said no to alerts. You can allow them for Circles in your phone's settings.");
+        setNote("Your phone said no to alerts. You can allow them for Circles in your phone's settings.");
         return;
       }
       await notifyWhenHostOn();
       setNotified(true);
-      setToast("We'll send you one alert when a host is on.");
+      setNote("We'll send you one alert when a host is on.");
     } catch {
       setToast("That didn't work. Check that you're online.");
     }
   };
+
+  if (ageFor)
+    return (
+      <AgeScreen
+        onBack={() => setAgeFor(null)}
+        onSaved={() => {
+          answered.current = true;
+          const c = ageFor;
+          setAgeFor(null);
+          onAgeSaved();
+          void ask(c);
+        }}
+      />
+    );
 
   const open = status?.hostInRoom || status?.iAmHost;
 
@@ -166,10 +192,11 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
       refreshing={refreshing}
       onRefresh={async () => {
         setRefreshing(true);
+        checkSession();
         await load();
         setRefreshing(false);
       }}
-      footer={toast ? <Toast message={toast} onDone={() => setToast(null)} /> : undefined}
+      footer={note ? <Notice text={note} onClose={() => setNote(null)} /> : toast ? <Toast message={toast} onDone={() => setToast(null)} /> : undefined}
       header={
         <View style={{ alignItems: 'center', gap: space[4] }}>
           <View style={{ width: size.avatarRoom * 2, height: size.avatarRoom * 2, alignItems: 'center', justifyContent: 'center' }}>
@@ -198,6 +225,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
         </View>
       }
     >
+      <OpenSessionCard session={session} onEnter={onEnter} />
       {waitingId ? (
         <View style={{ gap: space[2], backgroundColor: colors.surface, borderRadius: radius.card, padding: space[4] }} accessibilityLiveRegion="polite">
           <Text variant="bodyStrong">{waiting ? `Waiting for ${waiting.hostNickname} to answer…` : 'Waiting for an answer…'}</Text>
@@ -288,6 +316,16 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
                 <Text variant="body" color="textSoft">
                   No support room is live right now. Rooms always have a trained host.
                 </Text>
+                {next.length > 0 ? (
+                  <View style={{ gap: space[1], paddingVertical: space[2] }}>
+                    <Text variant="bodyStrong">Next support rooms</Text>
+                    {next.slice(0, 3).map((n) => (
+                      <Text key={`${n.startsAt.getTime()}${n.nickname}`} variant="body" color="textSoft">
+                        {`${dayAndTime(n.startsAt)}, with ${n.nickname}`}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
                 <Button
                   label={notified ? "We'll let you know" : 'Notify me when one starts'}
                   variant="primary"
@@ -299,6 +337,8 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
           </>
         )}
       </View>
+
+      <BookedTimes me={me} onEnter={onEnter} onNote={setNote} refresh={bookedAgain} />
 
       <View style={{ gap: space[3] }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -378,6 +418,10 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
                 setTimeout(() => setAsking(c), motion.slow);
               }
         }
+        onBook={(c) => {
+          setCard(null);
+          setTimeout(() => setBooking(c), motion.slow);
+        }}
         onReport={(c) => {
           setCard(null);
           setTimeout(() => setReporting({ id: c.userId, nickname: c.nickname }), motion.slow);
@@ -405,6 +449,15 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost }: Props) 
           setToast(`${p.nickname} is blocked. Undo in Me, Blocked people.`);
           // They, and any room they're in, leave this page straight away.
           void load();
+        }}
+      />
+      <BookTimeSheet
+        host={booking ? { id: booking.userId, name: hostName(booking) } : null}
+        onClose={() => setBooking(null)}
+        onBooked={(at) => {
+          setBooking(null);
+          setBookedAgain((n) => n + 1);
+          setNote(`Booked for ${dayAndTime(at).replace(/^(Today|Tonight|Tomorrow)/, (w) => w.toLowerCase())}. Go in from here, 5 minutes before.`);
         }}
       />
       <RequestSheet card={asking} busy={busy} onClose={() => setAsking(null)} onConfirm={(c) => void ask(c)} />

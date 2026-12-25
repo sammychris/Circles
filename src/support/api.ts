@@ -129,7 +129,7 @@ export function askWords(e: unknown, name: string): string {
   const err = e instanceof OneOnOneError ? e : new OneOnOneError('other');
   switch (err.code) {
     case 'adults_only':
-      return 'One-on-one is for people 18 and over. Tap Come in or join any room first, and answer the age question there.';
+      return 'One-on-one is for people 18 and over.';
     case 'already_waiting':
       return "You're already waiting for an answer.";
     case 'payment_needed':
@@ -346,6 +346,33 @@ export type Application = {
   issuingBody?: string;
   licenceNumber?: string;
 };
+
+// Your last application, so asking for changes never means typing it all again. Only ever your own (RLS).
+export type LastApplication = Application & { status: 'pending' | 'approved' | 'needs_changes' | 'rejected'; note: string | null; reviewedAt: Date | null };
+export async function myLastApplication(): Promise<LastApplication | null> {
+  const { data, error } = await supabase
+    .from('host_applications')
+    .select('kind, intro, topics, languages, why, full_name, credential, issuing_body, licence_number, status, review_note, reviewed_at')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return {
+    kind: data.kind as HostKind,
+    intro: data.intro as string,
+    topics: data.topics as string[],
+    languages: data.languages as string[],
+    why: data.why as string,
+    fullName: (data.full_name as string | null) ?? undefined,
+    credential: (data.credential as string | null) ?? undefined,
+    issuingBody: (data.issuing_body as string | null) ?? undefined,
+    licenceNumber: (data.licence_number as string | null) ?? undefined,
+    status: data.status as LastApplication['status'],
+    note: (data.review_note as string | null) ?? null,
+    reviewedAt: data.reviewed_at ? new Date(data.reviewed_at as string) : null,
+  };
+}
 
 export async function submitApplication(a: Application): Promise<void> {
   const { error } = await supabase.rpc('submit_host_application', {

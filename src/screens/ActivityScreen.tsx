@@ -73,7 +73,7 @@ export function ActivityScreen({
     void load();
   }, [load]);
 
-  const empty = activity && activity.invitations.length + activity.requests.length + activity.friends.length + soon.length === 0;
+  const empty = activity && activity.invitations.length + activity.requests.length + activity.friends.length + soon.length === 0 && !activity.answer;
 
   return (
     <DoorLayout title="Activity" onBack={onBack}>
@@ -97,6 +97,20 @@ export function ActivityScreen({
         </View>
       ) : (
         <>
+          {activity.answer ? (
+            <Item
+              Icon={HeartHandshake}
+              title={
+                activity.answer.status === 'approved'
+                  ? "You're approved. You can host now"
+                  : activity.answer.status === 'needs_changes'
+                    ? 'The team asked for a few changes to your host application'
+                    : "There's an answer to your host application"
+              }
+              line={activity.answer.status === 'approved' ? 'Open Hosting to start your first support room.' : 'Read it in Hosting.'}
+              onPress={onHosting}
+            />
+          ) : null}
           {activity.requests.length > 0 ? (
             <View>
               <ShowSome

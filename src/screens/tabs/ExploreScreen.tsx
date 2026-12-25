@@ -220,7 +220,7 @@ export function ExploreScreen({ me, onEnter, onStart, onOpenGroup }: Props) {
 
         <View style={{ paddingHorizontal: space.gutter, paddingTop: space[6], gap: space[3] }}>
           <Text variant="heading" accessibilityRole="header">
-            Tonight
+            {soon.some((r) => r.startsAt.toDateString() !== new Date().toDateString()) ? 'Tonight and tomorrow' : 'Tonight'}
           </Text>
           {schedule.failed && !schedule.rooms ? (
             <LoadError what="what's coming up" onRetry={() => void schedule.load()} />

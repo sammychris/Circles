@@ -9,13 +9,15 @@ import { ShowSome } from '../../components/ShowSome';
 import { Glow } from '../../components/Glow';
 import { HelpModal } from '../../components/HelpModal';
 import { Text } from '../../components/Text';
+import { QuietNight } from '../../components/QuietNight';
+import { OpenSessionCard, useOpenSession } from '../../components/support/OpenSession';
 import { Toast } from '../../components/Toast';
 import { TopIcon } from '../../components/TopIcon';
 import { useUnreadActivity } from '../../lib/activity';
 import { peopleInRooms, timeWord } from '../../lib/timeOfDay';
 import { forYou, goBackRoom, loadVisits } from '../../lib/roomHistory';
 import { useScreenEdges, useTabScroll } from '../../navigation/TabBar';
-import { listOpenRoomsAt, roomStats, type ListedRoom, type RoomRequest } from '../../rooms/api';
+import { listOpenRoomsAt, roomStats, supportStatus, type ListedRoom, type RoomRequest } from '../../rooms/api';
 import { tonight } from '../../rooms/schedule';
 import { useSchedule } from '../../rooms/useSchedule';
 import { doorColors, opacity, radius, size, space, useColors } from '../../theme';
@@ -128,7 +130,15 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
   const schedule = useSchedule(me.id);
   const [note, setNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const coming = tonight(schedule.rooms ?? [])
+  const { session } = useOpenSession();
+  // Never who, and never where: only that someone who listens is here now.
+  const [listeners, setListeners] = useState(false);
+  // Yours up to two days ahead (so tomorrow's meeting is never a surprise), and what's on tonight.
+  const all = schedule.rooms ?? [];
+  const tonightIds = new Set(tonight(all).map((r) => r.id));
+  const soonMs = Date.now() + 48 * 60 * 60_000;
+  const coming = all
+    .filter((r) => tonightIds.has(r.id) || ((r.reminded || r.regular || r.mine) && r.startsAt.getTime() < soonMs && r.startsAt.getTime() > Date.now() - 2 * 60 * 60_000))
     .sort((a, b) => Number(b.reminded || b.regular || b.mine) - Number(a.reminded || a.regular || a.mine))
     .slice(0, 2)
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
@@ -139,6 +149,9 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
     } catch {
       setPeople(null);
     }
+    void supportStatus()
+      .then((s) => setListeners(!!s.listenersOn))
+      .catch(() => setListeners(false));
     try {
       const visits = await loadVisits(me.id);
       const doors = [...new Set(visits.map((v) => v.door))].filter((d): d is 'talk' | 'play' | 'learn' => d !== 'support');
@@ -196,11 +209,13 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
           ) : null}
         </View>
 
+        <OpenSessionCard session={session} onEnter={onEnter} quiet />
+
         <View style={{ gap: space[3] }}>
           {/* The support line: always first under the question, never moved, hidden or shrunk. */}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Need someone to talk to? Real people who listen. Quiet and kind."
+            accessibilityLabel={`Need someone to talk to? ${listeners ? 'Listeners are here right now.' : 'Real people who listen. Quiet and kind.'}`}
             onPress={() => onOpen('support')}
             style={({ pressed }) => ({
               minHeight: size.supportLine,
@@ -229,8 +244,8 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
             </View>
             <View style={{ flex: 1, gap: space[1] }}>
               <Text variant="bodyStrong">Need someone to talk to?</Text>
-              <Text variant="meta" color="textSoft">
-                Real people who listen. Quiet and kind.
+              <Text variant="meta" color={listeners ? 'live' : 'textSoft'}>
+                {listeners ? 'Listeners are here right now' : 'Real people who listen. Quiet and kind.'}
               </Text>
             </View>
             <ChevronRight size={size.icon} color={colors.textSoft} strokeWidth={size.iconStroke} />
@@ -300,6 +315,8 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
             <Button label="See all" variant="quiet" onPress={onExplore} />
           </View>
         ) : null}
+
+        {people === 0 && coming.length === 0 ? <QuietNight me={me} door="talk" onEnter={onEnter} /> : null}
 
         <View style={{ gap: space[3] }}>
           <Text variant="meta" color="textSoft">

@@ -9,8 +9,10 @@ import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
 import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
 import type { Session } from '@supabase/supabase-js';
 import { Button } from './src/components/Button';
+import { SomethingWrong } from './src/components/SomethingWrong';
 import { Text } from './src/components/Text';
-import { missingConfig } from './src/config';
+import { EMAIL_ENABLED, missingConfig } from './src/config';
+import { HereProvider } from './src/rooms/here';
 import { supabase } from './src/lib/supabase';
 import { useProfile } from './src/lib/useProfile';
 import { isAdult, realEmail } from './src/lib/validation';
@@ -65,6 +67,33 @@ function Centered({ children }: { children?: React.ReactNode }) {
     >
       {children ?? <ActivityIndicator color={colors.textMeta} />}
     </View>
+  );
+}
+
+// Starting up. On a dead connection that would be a blank page, so after a few seconds it says so.
+const SLOW_MS = 6000;
+function Starting({ onRetry }: { onRetry: () => void }) {
+  const [slow, setSlow] = useState(false);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    setSlow(false);
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [tries]);
+  if (!slow) return <Centered />;
+  return (
+    <Centered>
+      <Text variant="body" color="textSoft" center>
+        {"This is taking a while. Check that you're online."}
+      </Text>
+      <Button
+        label="Try again"
+        onPress={() => {
+          setTries((n) => n + 1);
+          onRetry();
+        }}
+      />
+    </Centered>
   );
 }
 
@@ -154,6 +183,12 @@ function confirmLeaveFor(then: () => void) {
   ]);
 }
 
+// The one-on-one to ask "How was it?" about: only the person who was helped is asked, never the host.
+function rateId(request: RoomRequest, summary: RoomSummary, meId: string): string | undefined {
+  if (request.kind === 'join' && request.oneOnOneId) return request.oneOnOneId;
+  return summary.room.oneOnOne && summary.room.sessionId && summary.seen.some((p) => p.isHost && p.id !== meId) ? summary.room.sessionId : undefined;
+}
+
 // Back from a page opened in Rooms or People: People opens on Groups, where it came from.
 function backTo(from: 'explore' | 'groups'): Screen {
   return from === 'groups' ? { name: 'groups', show: 'groups' } : { name: 'explore' };
@@ -220,6 +255,13 @@ function SignedIn({
       .then(underAgeUntil)
       .then((until) => (underAgeRef.current = until));
   }, [dobNow, session.user.id]);
+  // Under 18, answered on any page that asks (starting something, joining a group, a one-on-one).
+  const minorNow = !!dobNow && !isAdult(new Date(dobNow));
+  const askedElsewhere = screen.name === 'start' || screen.name === 'group' || screen.name === 'door';
+  useEffect(() => {
+    if (!minorNow || !dobNow || !askedElsewhere) return;
+    void rememberUnderAge(dobNow, session.user.id).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
+  }, [minorNow, dobNow, askedElsewhere, session.user.id]);
   useEffect(() => {
     if (screen.name !== 'age' || !dobNow) return;
     if (isAdult(new Date(dobNow))) {
@@ -238,9 +280,13 @@ function SignedIn({
   // From a page while minimised in a room: joining another leaves this one, so ask first.
   const activeNow = useRef(active);
   activeNow.current = active;
+  const hereNow = useRef(hereId);
+  hereNow.current = hereId;
   const openRoom = useCallback(
     (request: RoomRequest) => {
       if (!activeNow.current) return goToRoom(request);
+      // The room you're already in: just open it again.
+      if (request.kind === 'join' && request.roomId === hereNow.current) return setRoomShown(true);
       confirmLeaveFor(() => goToRoom(request));
     },
     [goToRoom],
@@ -274,6 +320,16 @@ function SignedIn({
           else setReminderRequest({ kind: 'scheduled', scheduledId });
         },
         () => setScreen((now) => (now.name === 'after' ? now : { name: 'groups', show: 'groups' })),
+        (kind) =>
+          setScreen((now) =>
+            now.name === 'after'
+              ? now
+              : kind === 'one_on_one_request'
+                ? { name: 'hosting' }
+                : kind === 'people_here'
+                  ? { name: 'explore' }
+                  : { name: 'door', door: 'support' },
+          ),
       ),
     [],
   );
@@ -363,11 +419,11 @@ function SignedIn({
     const sub = BackHandler.addEventListener('hardwareBackPress', () => goBack.current());
     return () => sub.remove();
   }, []);
-  // The browser's Back button does the same while you're in a room, instead of leaving Circles and
-  // dropping the call.
-  const inARoom = !!active;
+  // The browser's Back button does the same: on any page it goes back to where you came from, and in a
+  // room it never leaves Circles and drops the call.
+  const holdBack = !!active || screen.name !== 'home';
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || !inARoom) return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !holdBack) return;
     const stay = () => window.history.pushState({ circles: 'room' }, '');
     const onBack = () => {
       stay();
@@ -379,9 +435,9 @@ function SignedIn({
       window.removeEventListener('popstate', onBack);
       if ((window.history.state as { circles?: string } | null)?.circles === 'room') window.history.back();
     };
-  }, [inARoom]);
+  }, [holdBack]);
 
-  if (state.status === 'loading') return <Centered />;
+  if (state.status === 'loading') return <Starting onRetry={() => void reload()} />;
   if (state.status === 'error') {
     return (
       <Centered>
@@ -426,6 +482,7 @@ function SignedIn({
   // dropped, when it's minimised or opened again.
   return (
     <TabsProvider value={tabs}>
+      <HereProvider value={hereId}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         {roomOpen ? null : <View style={{ flex: 1 }}>{renderPage()}</View>}
         {active ? (
@@ -448,7 +505,7 @@ function SignedIn({
                 forgetHere();
                 // For Home's "Go back in" and "For you", kept on this phone (never support rooms).
                 if (summary) void rememberVisit(me.id, summary.room);
-                if (summary) setScreen({ name: 'after', summary, oneOnOneId: request.kind === 'join' ? request.oneOnOneId : undefined });
+                if (summary) setScreen({ name: 'after', summary, oneOnOneId: rateId(request, summary, me.id) });
                 // A room that never started: back to the form, with what they typed still there.
                 else if (request.kind === 'create') setScreen({ name: 'start', door: request.door, draft: request });
                 else home();
@@ -474,13 +531,24 @@ function SignedIn({
           />
         ) : null}
       </View>
+      </HereProvider>
     </TabsProvider>
   );
 
   function renderPage() {
     switch (screen.name) {
       case 'after':
-        return <AfterRoomScreen me={me} summary={screen.summary} oneOnOneId={screen.oneOnOneId} onDone={home} />;
+        return (
+          <AfterRoomScreen
+            key={screen.summary.room.id}
+            me={me}
+            summary={screen.summary}
+            oneOnOneId={screen.oneOnOneId}
+            onDone={home}
+            onEnter={enter}
+            onAddEmail={EMAIL_ENABLED && !realEmail(session.user.email) ? () => setScreen({ name: 'addEmail' }) : undefined}
+          />
+        );
       case 'hostApply':
         return (
           <HostApplyScreen
@@ -507,6 +575,7 @@ function SignedIn({
       case 'hosting':
         return (
           <HostToolsScreen
+            me={me}
             onBack={() => setScreen({ name: 'me' })}
             onEnter={enter}
             onApply={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'hosting' }))}
@@ -559,6 +628,7 @@ function SignedIn({
         return (
           <PasswordScreen
             title={recovering ? 'Make a new password' : 'Your password'}
+            askCurrent={!recovering}
             onClose={() => setScreen({ name: 'me' })}
             onSaved={() => setScreen({ name: 'me', notice: 'Password saved.' })}
           />
@@ -591,6 +661,7 @@ function SignedIn({
               )
             }
             onStart={enter}
+            onAgeSaved={() => void reload()}
           />
         );
       case 'door':
@@ -598,7 +669,7 @@ function SignedIn({
         if (screen.door === 'talk') {
           return (
             <TalkDoorScreen
-              nickname={me.nickname}
+              me={me}
               onBack={home}
               onEnter={enter}
               onStart={() => setScreen({ name: 'start', door: 'talk' })}
@@ -606,10 +677,10 @@ function SignedIn({
           );
         }
         if (screen.door === 'support') {
-          return <SupportDoorScreen me={me} onBack={home} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
+          return <SupportDoorScreen me={me} onBack={home} onAgeSaved={() => void reload()} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
         }
         if (screen.door === 'play') {
-          return <PlayDoorScreen onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;
+          return <PlayDoorScreen me={me} onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;
         }
         return <LearnScreen onBack={home} onEnter={enter} onOpenSubject={(subject) => setScreen({ name: 'learn', subject })} />;
       case 'group':
@@ -621,6 +692,7 @@ function SignedIn({
             backLabel={screen.from === 'explore' ? 'Back to Rooms' : 'Back to People'}
             onBack={() => setScreen(backTo(screen.from))}
             onEnter={enter}
+            onAgeSaved={() => void reload()}
           />
         );
       case 'explore':
@@ -673,9 +745,12 @@ function SignedIn({
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_800ExtraBold });
+  // A letter shape that can't load is never a reason for a blank page: the phone's own is used.
+  const [fontsReady, fontsFailed] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_800ExtraBold });
   const [session, setSession] = useState<Session | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const fontsLoaded = fontsReady || !!fontsFailed;
+  const [tries, setTries] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const missing = missingConfig();
   // A room link or legal page this app was opened with (web address, or circles:// on phones).
@@ -705,20 +780,21 @@ export default function App() {
 
   useEffect(() => {
     if (missing.length > 0) return;
-    void supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionChecked(true);
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => {})
+      .finally(() => setSessionChecked(true));
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       if (event === 'SIGNED_OUT') setRecovering(false);
     });
     return () => data.subscription.unsubscribe();
-  }, [missing.length]);
+  }, [missing.length, tries]);
 
   let content;
-  if (!fontsLoaded || (missing.length === 0 && !sessionChecked)) content = <Centered />;
+  if (!fontsLoaded || (missing.length === 0 && !sessionChecked)) content = <Starting onRetry={() => setTries((n) => n + 1)} />;
   else if (missing.length > 0) content = <ConfigMissingScreen missing={missing} />;
   else if (!session) {
     content = (
@@ -747,7 +823,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      {content}
+      <SomethingWrong>{content}</SomethingWrong>
       <LegalModal doc={link.page === 'privacy' ? PRIVACY : link.page === 'terms' ? TERMS : null} onClose={clearLink} />
     </SafeAreaProvider>
   );

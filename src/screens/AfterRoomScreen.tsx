@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Notice } from '../components/Notice';
 import { Check, Heart, X } from 'lucide-react-native';
 import { Avatar } from '../components/Avatar';
 import { BlockSheet } from '../components/BlockSheet';
@@ -11,13 +13,23 @@ import { ReportSheet } from '../components/ReportSheet';
 import { Text } from '../components/Text';
 import { Toast } from '../components/Toast';
 import { mySavedIds, savePerson, thankPerson, unsavePerson, unthankPerson } from '../lib/people';
+import { OpenSessionCard, useOpenSession } from '../components/support/OpenSession';
+import { BookTimeSheet } from '../components/support/HostTimes';
 import { rateSession } from '../support/api';
+import { dayAndTime } from '../lib/when';
+import type { RoomRequest } from '../rooms/api';
 import type { Blocked } from '../lib/safety';
 import type { RoomSummary, SeenPerson } from '../voice/useVoiceRoom';
 import { border, size, space, useColors } from '../theme';
 
 // oneOnOneId: after a one-on-one you asked for, an optional "How was it?" (support-section-spec.md).
-type Props = { me: { id: string; nickname: string }; summary: RoomSummary; oneOnOneId?: string; onDone: () => void };
+type Props = { me: { id: string; nickname: string }; summary: RoomSummary; oneOnOneId?: string; onDone: () => void; onEnter: (r: RoomRequest) => void;
+  // Missing once the account has an email.
+  onAddEmail?: () => void;
+};
+
+const GOOD_ROOM_MINUTES = 5;
+const EMAIL_ASKED = (userId: string) => `circles.emailAsked.${userId}`;
 
 function role(p: SeenPerson): string {
   if (p.isHost) return 'Host';
@@ -25,8 +37,29 @@ function role(p: SeenPerson): string {
 }
 
 // "Thanks for being there" (docs/screens/07-after-the-room.png). Nothing here is pre-selected.
-export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
+export function AfterRoomScreen({ me, summary, oneOnOneId, onDone, onEnter, onAddEmail }: Props) {
   const colors = useColors();
+  // Left by mistake, or the call dropped: the session is still open, so the way back comes first and
+  // the questions wait until it's over.
+  const { session: openSession } = useOpenSession();
+  const stillOpen = !!openSession && openSession.roomId === summary.room.id;
+  const support = summary.room.door === 'support';
+  const host = summary.room.oneOnOne ? summary.seen.find((p) => p.id !== me.id && p.isHost) ?? null : null;
+  const [booking, setBooking] = useState(false);
+  // Said once ever, after the first room worth keeping: without an email, a forgotten password loses
+  // the account and everyone in it.
+  const [emailAsk, setEmailAsk] = useState(false);
+  const worthKeeping = !!onAddEmail && !support && summary.minutes >= GOOD_ROOM_MINUTES;
+  useEffect(() => {
+    if (!worthKeeping) return;
+    void AsyncStorage.getItem(EMAIL_ASKED(me.id))
+      .then((asked) => {
+        if (asked) return;
+        setEmailAsk(true);
+        return AsyncStorage.setItem(EMAIL_ASKED(me.id), '1');
+      })
+      .catch(() => {});
+  }, [worthKeeping, me.id]);
   const people = summary.seen.filter((p) => p.id !== me.id);
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [thanked, setThanked] = useState<Set<string>>(new Set());
@@ -94,11 +127,13 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
             Thanks for being there
           </Text>
           <Text variant="body" color="textSoft">
-            {`${summary.minutes} ${summary.minutes === 1 ? 'minute' : 'minutes'} in ${summary.room.title}`}
+            {`${summary.minutes < 1 ? 'Less than a minute' : `${summary.minutes} ${summary.minutes === 1 ? 'minute' : 'minutes'}`} in ${summary.room.title}`}
           </Text>
         </View>
 
-        {oneOnOneId && !rated ? (
+        {stillOpen ? <OpenSessionCard session={openSession} onEnter={onEnter} /> : null}
+
+        {oneOnOneId && !rated && !stillOpen ? (
           <View style={{ gap: space[3] }}>
             <Text variant="heading">How was your session?</Text>
             <Text variant="meta" color="textSoft">
@@ -128,12 +163,27 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
           </View>
         ) : null}
 
+        {host ? (
+          <View style={{ gap: space[3] }}>
+            <View style={{ gap: space[1] }}>
+              <Text variant="heading">{`Want to talk to ${host.nickname} again?`}</Text>
+              <Text variant="body" color="textSoft">
+                Pick a time that suits you both, so you don't have to start over with someone new.
+              </Text>
+            </View>
+            <Button label="Book another time" onPress={() => setBooking(true)} />
+          </View>
+        ) : null}
+
         {people.length > 0 ? (
           <View style={{ gap: space[3] }}>
             <View style={{ gap: space[1] }}>
-              <Text variant="heading">Anyone you clicked with?</Text>
+              {/* After a hard talk, "clicked with" is the wrong question. */}
+              <Text variant="heading">{support ? 'Want to say thank you?' : 'Anyone you clicked with?'}</Text>
               <Text variant="body" color="textSoft">
-                Saving is secret. You only connect if they save you too.
+                {support
+                  ? 'A thank-you is private. Saving someone is secret: only if they save you too do you both find out.'
+                  : 'Saving is secret. Only if they save you too do you both find out.'}
               </Text>
             </View>
             {people.map((p) => {
@@ -168,7 +218,8 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
                     icon={isSaved ? <Check size={size.iconMeta} color={colors.text} strokeWidth={size.iconStroke} /> : undefined}
                     onPress={() => void toggleSave(p)}
                     style={[
-                      { width: size.rowAction },
+                      // Room for the check beside "Saved" on one line.
+                      { minWidth: size.rowAction, paddingHorizontal: space[4] },
                       isSaved ? { borderWidth: border.selected, borderColor: colors.selectedBorder } : null,
                     ]}
                   />
@@ -180,7 +231,7 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
 
         {people.length > 0 ? (
           <View style={{ gap: space[3], paddingTop: space[5], borderTopWidth: border.hairline, borderTopColor: colors.divider }}>
-            <Text variant="heading">Was everyone kind?</Text>
+            <Text variant="heading">{summary.room.oneOnOne ? 'Did it feel safe?' : 'Was everyone kind?'}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
               <Button
                 label={kind ? 'Thanks' : 'Yes'}
@@ -191,6 +242,14 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
               <Button label="Report someone" variant="quiet" onPress={() => setReportOpen(true)} />
             </View>
           </View>
+        ) : null}
+        {emailAsk && onAddEmail ? (
+          <Notice
+            text="Keep your account safe"
+            line="Add an email, so a forgotten password never loses your friends. Nobody else sees it."
+            actions={[{ label: 'Add an email', onPress: onAddEmail }]}
+            onClose={() => setEmailAsk(false)}
+          />
         ) : null}
       </ScrollView>
       <View style={{ paddingHorizontal: space.gutter, paddingBottom: space[4], gap: space[3] }}>
@@ -207,6 +266,14 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone }: Props) {
         onSeeHelp={() => {
           setReportOpen(false);
           setHelpOpen(true);
+        }}
+      />
+      <BookTimeSheet
+        host={booking && host ? { id: host.id, name: host.nickname } : null}
+        onClose={() => setBooking(false)}
+        onBooked={(at) => {
+          setBooking(false);
+          setToast(`Booked for ${dayAndTime(at).replace(/^(Today|Tonight|Tomorrow)/, (w) => w.toLowerCase())}. You'll find it under Someone to talk to.`);
         }}
       />
       <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} inRoom={false} />

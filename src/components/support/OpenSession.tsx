@@ -3,6 +3,7 @@ import { AppState, View } from 'react-native';
 import { clock } from '../../rooms/phase';
 import type { RoomRequest } from '../../rooms/api';
 import { myOpenSession, type OpenSession } from '../../support/api';
+import { useHere } from '../../rooms/here';
 import { radius, space, useColors } from '../../theme';
 import { Button } from '../Button';
 import { Text } from '../Text';
@@ -38,7 +39,9 @@ export const sessionRequest = (s: OpenSession): RoomRequest => ({ kind: 'join', 
 // their own screen (CLAUDE.md, Never list), and `quiet` (Home) doesn't say with whom.
 export function OpenSessionCard({ session, onEnter, quiet = false }: { session: OpenSession | null; onEnter: (r: RoomRequest) => void; quiet?: boolean }) {
   const colors = useColors();
-  if (!session) return null;
+  // Already in it (minimised): its own bar brings them back.
+  const here = useHere();
+  if (!session || session.roomId === here) return null;
   const left = Math.max(0, session.secondsLeft);
   return (
     <View accessibilityLiveRegion="polite" style={{ backgroundColor: colors.emberTint, borderRadius: radius.card, padding: space[4], gap: space[3] }}>

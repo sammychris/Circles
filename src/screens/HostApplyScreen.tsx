@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { Button } from '../components/Button';
 import { RadioRow } from '../components/Choice';
 import { DoorLayout } from '../components/DoorLayout';
 import { FilterChip } from '../components/FilterChip';
+import { Notice } from '../components/Notice';
 import { Text } from '../components/Text';
 import { TextField } from '../components/TextField';
-import { LANGUAGES, TOPICS, submitApplication, type HostKind } from '../support/api';
+import { LANGUAGES, TOPICS, myLastApplication, submitApplication, type HostKind } from '../support/api';
 import { AGREEMENT, QUIZ, TRAINING } from '../support/training';
 import { size, space, useColors } from '../theme';
 
@@ -37,6 +38,27 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Applying again: what they sent last time is still there, and the training they passed isn't repeated.
+  const [again, setAgain] = useState<{ note: string | null } | null>(null);
+  useEffect(() => {
+    void myLastApplication()
+      .then((a) => {
+        if (!a || a.status === 'pending') return;
+        setKind(a.kind);
+        setIntro(a.intro);
+        setWhy(a.why);
+        setTopics(a.topics);
+        setLanguages(a.languages);
+        setFullName(a.fullName ?? '');
+        setCredential(a.credential ?? '');
+        setIssuingBody(a.issuingBody ?? '');
+        setLicence(a.licenceNumber ?? '');
+        setAgain({ note: a.note });
+        setStep((s) => (s === 'intro' ? 'form' : s));
+      })
+      .catch(() => {});
+  }, []);
 
   const toggle = (list: string[], set: (l: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const pro = kind === 'professional';
@@ -111,10 +133,23 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
       <DoorLayout
         title="About you"
         line="Shown on your host card, with your nickname."
-        onBack={() => setStep('intro')}
+        onBack={again ? onClose : () => setStep('intro')}
         backLabel="Back"
-        footer={<Button label="Next: training" variant="primary" disabled={!formOk} onPress={() => setStep('training')} />}
+        footer={
+          <Button
+            label={again ? 'Next: the host agreement' : 'Next: training'}
+            variant="primary"
+            disabled={!formOk}
+            onPress={() => setStep(again ? 'agree' : 'training')}
+          />
+        }
       >
+        {again ? (
+          <Notice
+            text={again.note ? 'What the team asked for' : "Here's what you sent last time"}
+            line={again.note ?? 'Change what you need, then send it again.'}
+          />
+        ) : null}
         <View style={{ gap: space[2] }}>
           <Text variant="heading">I am</Text>
           <RadioRow title="A trained listener" line="A volunteer. Always free." selected={!pro} onPress={() => setKind('listener')} />
@@ -236,7 +271,7 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
     return (
       <DoorLayout
         title="The host agreement"
-        onBack={() => setStep('quiz')}
+        onBack={() => setStep(again ? 'form' : 'quiz')}
         backLabel="Back"
         footer={
           <>

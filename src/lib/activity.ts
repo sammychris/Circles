@@ -2,13 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { myInvitations, type Invitation } from '../rooms/invitations';
-import { hostRequests, myHostStatus, type HostRequest } from '../support/api';
+import { hostRequests, myHostStatus, myLastApplication, type HostRequest } from '../support/api';
 
 // The bell on Home (Activity): invitations, one-on-one requests for hosts, and new friends, in one
 // place. Never who saved you: only a friendship both people made (CLAUDE.md, Never list).
 
 export type NewFriend = { personId: string; nickname: string; since: Date };
-export type Activity = { invitations: Invitation[]; requests: HostRequest[]; friends: NewFriend[] };
+// The team's answer to your host application.
+export type HostAnswer = { status: 'approved' | 'needs_changes' | 'rejected'; at: Date };
+export type Activity = { invitations: Invitation[]; requests: HostRequest[]; friends: NewFriend[]; answer: HostAnswer | null };
 
 // New friends from the last two weeks are listed.
 const FRIENDS_DAYS = 14;
@@ -16,10 +18,11 @@ const SEEN = (userId: string) => `circles.activitySeen.${userId}`;
 
 export async function loadActivity(): Promise<Activity> {
   const since = new Date(Date.now() - FRIENDS_DAYS * 24 * 60 * 60_000).toISOString();
-  const [invitations, friendRows, host] = await Promise.all([
+  const [invitations, friendRows, host, application] = await Promise.all([
     myInvitations().catch(() => [] as Invitation[]),
     supabase.rpc('my_new_friends', { p_since: since }),
     myHostStatus().catch(() => null),
+    myLastApplication().catch(() => null),
   ]);
   // Offline: say so, rather than "Nothing new".
   if (friendRows.error) throw friendRows.error;
@@ -29,7 +32,11 @@ export async function loadActivity(): Promise<Activity> {
     nickname: r.nickname,
     since: new Date(r.since),
   }));
-  return { invitations, requests, friends };
+  const answer =
+    application && application.status !== 'pending' && application.reviewedAt && application.reviewedAt.toISOString() > since
+      ? { status: application.status, at: application.reviewedAt }
+      : null;
+  return { invitations, requests, friends, answer };
 }
 
 async function seenAt(userId: string): Promise<number> {
@@ -48,6 +55,7 @@ export async function markActivitySeen(userId: string, a: Activity): Promise<voi
     ...a.invitations.map((i) => i.createdAt.getTime()),
     ...a.requests.map((r) => Date.parse(r.createdAt)),
     ...a.friends.map((f) => f.since.getTime()),
+    a.answer?.at.getTime() ?? 0,
   );
   try {
     if (newest > (await seenAt(userId))) await AsyncStorage.setItem(SEEN(userId), String(newest));
@@ -60,7 +68,8 @@ export function unreadCount(a: Activity, seen: number): number {
   return (
     a.invitations.filter((i) => i.createdAt.getTime() > seen).length +
     a.requests.filter((r) => Date.parse(r.createdAt) > seen).length +
-    a.friends.filter((f) => f.since.getTime() > seen).length
+    a.friends.filter((f) => f.since.getTime() > seen).length +
+    (a.answer && a.answer.at.getTime() > seen ? 1 : 0)
   );
 }
 

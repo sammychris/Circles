@@ -47,6 +47,8 @@ export type RoomRequest =
       private: boolean;
       language?: string;
       level?: LearnLevel;
+      // Friends to invite as soon as the room is open (People, a friend's name). Never sent with the room.
+      invite?: string[];
     };
 
 export class RoomFullError extends Error {
@@ -294,8 +296,19 @@ export async function signUp(nickname: string, password: string): Promise<SignUp
 }
 
 // A new password signs the account out everywhere, so the room server sends a fresh sign-in for this phone.
-export async function setPassword(password: string): Promise<void> {
-  await keepSignIn(await call<Tokens>({ action: 'set_password', password, device: await deviceCode() }));
+// `current`: the password they have now. Not needed after "Forgot password", or for an account without one.
+export class PasswordError extends Error {
+  constructor(public code: 'need_current' | 'wrong_current' | 'locked') {
+    super(code);
+  }
+}
+export async function setPassword(password: string, current?: string): Promise<void> {
+  try {
+    await keepSignIn(await call<Tokens>({ action: 'set_password', password, current, device: await deviceCode() }));
+  } catch (e) {
+    const code = (['need_current', 'wrong_current', 'locked'] as const).find((c) => e instanceof Error && e.message === c);
+    throw code ? new PasswordError(code) : e;
+  }
 }
 
 export type RoomPreview = { status: 'open'; room: RoomInfo; here: number } | { status: 'ended' };
