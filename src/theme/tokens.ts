@@ -224,6 +224,9 @@ export const glowStops = Object.assign(
 // the card, over a thin bright sill (tokens.json › doorLight).
 export const doorLight = { spread: 1.7, strength: 1.7, sill: 2, sillOpacity: 0.7 } as const;
 
+// A private message: never the full width, so whose it is shows by side (tokens.json › bubble).
+export const bubble = { maxWidth: '82%' } as const;
+
 // The table card: lifted like a sheet, with a faint ember glow, "lit by the lamp" (design direction › The table slot).
 export const tableCard = { shadowRadius: 48, shadowOpacity: 0.1, elevation: 6 } as const;
 

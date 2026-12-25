@@ -15,6 +15,7 @@ export function HostCardSheet({
   onRequest,
   onBook,
   onReport,
+  onMessage,
 }: {
   card: HostCard | null;
   onClose: () => void;
@@ -23,6 +24,8 @@ export function HostCardSheet({
   // Their set times, for now or for later.
   onBook?: (card: HostCard) => void;
   onReport?: (card: HostCard) => void;
+  // In the room with them: write to them, just the two of you.
+  onMessage?: (card: HostCard) => void;
 }) {
   const colors = useColors();
   const pro = card?.kind === 'professional';
@@ -61,6 +64,7 @@ export function HostCardSheet({
               {onBook ? <Button label="Book a time" onPress={() => onBook(card)} /> : null}
             </View>
           ) : null}
+          {onMessage ? <Button label={`Message ${hostName(card)}`} onPress={() => onMessage(card)} /> : null}
           {onReport ? (
             <Pressable
               accessibilityRole="button"

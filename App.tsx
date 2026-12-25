@@ -26,6 +26,8 @@ import { afterSignUp } from './src/screens/SignUpScreen';
 import { clearUnderAge, rememberUnderAge, underAgeUntil } from './src/lib/underAge';
 import { RoomScreen } from './src/screens/RoomScreen';
 import { BlockedScreen, EditProfileScreen, HelpContactScreen, ManageAccountScreen, NotificationsScreen } from './src/screens/MePages';
+import { PrivateChatScreen } from './src/screens/PrivateChatScreen';
+import { myPrivateChats, type PrivatePerson } from './src/lib/privateChat';
 import { ActivityScreen } from './src/screens/ActivityScreen';
 import { WatchScreen } from './src/screens/home/WatchScreen';
 import { HostApplyScreen } from './src/screens/HostApplyScreen';
@@ -42,6 +44,7 @@ import { PlayDoorScreen } from './src/screens/home/PlayDoorScreen';
 import { SupportDoorScreen } from './src/screens/home/SupportDoorScreen';
 import { StartScreen, type StartWhen } from './src/screens/StartScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
+import { TITLE_MAX } from './src/rooms/start';
 import { canGoIn, type Group } from './src/rooms/schedule';
 import { clearReminders, onReminderTap } from './src/lib/reminders';
 import { forgetPush, registerPush } from './src/lib/push';
@@ -149,6 +152,8 @@ type Screen =
   | { name: 'explore' }
   | { name: 'groups'; notice?: string; show?: 'friends' | 'groups' }
   | { name: 'group'; groupId: string; first?: Group; from: 'explore' | 'groups' }
+  // Your messages with a friend, from People.
+  | { name: 'chat'; person: PrivatePerson }
   | { name: 'addEmail' }
   | { name: 'password' }
   | {
@@ -332,16 +337,23 @@ function SignedIn({
           else setReminderRequest({ kind: 'scheduled', scheduledId });
         },
         () => setScreen((now) => (now.name === 'after' ? now : { name: 'groups', show: 'groups' })),
-        (kind) =>
+        (kind, data) => {
+          // A room you're in is minimised, never left, so the message shows.
+          if (kind === 'message') setRoomShown(false);
           setScreen((now) =>
             now.name === 'after'
               ? now
+              : kind === 'message'
+                ? typeof data.from === 'string' && typeof data.name === 'string'
+                  ? { name: 'chat', person: { id: data.from, nickname: data.name } }
+                  : { name: 'groups', show: 'friends' }
               : kind === 'one_on_one_request'
                 ? { name: 'hosting' }
                 : kind === 'people_here'
                   ? { name: 'explore' }
                   : { name: 'door', door: 'support' },
-          ),
+          );
+        },
         // Over whatever is open: a room is minimised, never left.
         () => {
           setRoomShown(false);
@@ -410,19 +422,22 @@ function SignedIn({
     };
   }, [ready, onAlerts]);
 
-  // The dot on the Groups tab: a new invitation since Groups was last opened. Checked every minute.
+  // The dot on the Groups tab: a new invitation since Groups was last opened, or a friend's message you
+  // haven't read. Checked every half a minute.
   const [groupsDot, setGroupsDot] = useState(false);
   const clearGroupsDot = useCallback(() => setGroupsDot(false), []);
   const onGroups = screen.name === 'groups';
   useEffect(() => {
     if (!ready || onGroups) return;
     const check = () =>
-      void myInvitations()
-        .then((list) => hasNewInvitations(session.user.id, list))
-        .then(setGroupsDot)
+      void Promise.all([
+        myInvitations().then((list) => hasNewInvitations(session.user.id, list)),
+        myPrivateChats().then((list) => (list ?? []).some((c) => c.friend && c.unread > 0), () => false),
+      ])
+        .then(([invited, written]) => setGroupsDot(invited || written))
         .catch(() => {});
     check();
-    const timer = setInterval(check, 60_000);
+    const timer = setInterval(check, 30_000);
     return () => clearInterval(timer);
   }, [ready, onGroups, session.user.id]);
 
@@ -447,6 +462,7 @@ function SignedIn({
       // Back returns to where you came from.
       if (screen.name === 'start' && screen.from) setScreen(backTo(screen.from));
       else if (screen.name === 'group') setScreen(backTo(screen.from));
+      else if (screen.name === 'chat') setScreen({ name: 'groups', show: 'friends' });
       else if (screen.name === 'start')
         setScreen(screen.door === 'learn' ? { name: 'learn', subject: screen.subject ?? '' } : { name: 'door', door: screen.door });
       else if (screen.name === 'learn') setScreen({ name: 'door', door: 'learn' });
@@ -757,6 +773,19 @@ function SignedIn({
             onAgeSaved={() => void reload()}
           />
         );
+      case 'chat':
+        return (
+          <PrivateChatScreen
+            key={screen.person.id}
+            me={me}
+            person={screen.person}
+            onBack={(notice) => setScreen({ name: 'groups', show: 'friends', notice })}
+            onInvite={(p) =>
+              enter({ kind: 'create', door: 'talk', title: `${me.nickname} and ${p.nickname}`.slice(0, TITLE_MAX), topic: null, capacity: 6, private: true, invite: [p.id] })
+            }
+            onDanger={setDanger}
+          />
+        );
       case 'explore':
         return (
           <ExploreScreen
@@ -784,6 +813,8 @@ function SignedIn({
             onStartGroup={() => setScreen({ name: 'start', door: 'talk', from: 'groups', when: 'weekly' })}
             onOpenGroup={(groupId, first) => setScreen({ name: 'group', groupId, first, from: 'groups' })}
             onSeenInvitations={clearGroupsDot}
+            onOpenChat={(person) => setScreen({ name: 'chat', person })}
+            onDanger={setDanger}
             onEnter={enter}
             onExplore={() => setScreen({ name: 'explore' })}
           />

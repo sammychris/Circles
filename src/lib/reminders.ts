@@ -190,7 +190,7 @@ export function onReminderTap(
   open: (scheduledId: string, startsAt: Date | null) => void,
   onInvitation?: () => void,
   // Every other alert, by its kind ('booked', 'support_open', 'people_here', 'one_on_one_request'…).
-  onOther?: (kind: string) => void,
+  onOther?: (kind: string, data: Record<string, unknown>) => void,
   onDanger?: () => void,
 ): () => void {
   if (!supported) return () => {};
@@ -199,6 +199,8 @@ export function onReminderTap(
     const at = typeof data?.startsAt === 'string' ? new Date(data.startsAt) : null;
     if (data?.kind === 'invitation') {
       Notifications.clearLastNotificationResponse();
+      // A friend's message travels as an invitation, which older versions know what to do with.
+      if (data.about === 'message') return onOther?.('message', data);
       onInvitation?.();
       return;
     }
@@ -210,7 +212,7 @@ export function onReminderTap(
     if (typeof data?.scheduledId !== 'string') {
       if (typeof data?.kind !== 'string') return;
       Notifications.clearLastNotificationResponse();
-      onOther?.(data.kind);
+      onOther?.(data.kind, data);
       return;
     }
     // Handled once: logging in again (or as someone else) never reopens it.

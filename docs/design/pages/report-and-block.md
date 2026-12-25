@@ -8,6 +8,9 @@
 - After the room: "Report someone" → "Who", listing everyone from that room.
 - Saved people / Blocked people lists: overflow menu → Report.
 
+- A private chat: More › Report, or tap a message › Report this message. The messages go with it (`private-messages.md`).
+- People › "Report someone from a closed chat": someone who wrote to you, after the chat has closed.
+
 Reporting works for up to **48 hours** after a room ends.
 
 ## Sheet 1: Who
@@ -49,6 +52,7 @@ Reached from mini profile, host actions, report sent (switch), saved people.
 - What it does, as three short check rows:
   - You won't be matched into the same room.
   - You won't see each other's rooms in Live or Search.
+  - You can't write to each other.
   - Any save between you is removed. They aren't told.
 - Buttons: **Block** (danger) and Cancel. Scrim tap does not dismiss.
 - If both of you are in a room right now: after blocking, the blocker is offered **Move me to another room** (primary) or **Stay for now**.

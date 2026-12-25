@@ -5,6 +5,23 @@ Last updated 2026-12-25.
 
 ---
 
+## 000000. Waiting to go live: private messages (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` part 27, on the branch `claude/private-messages`. It sits on top of `claude/glow-and-nightly` and holds everything in 00000 below, so if Sammy wants it, **only this branch is merged**. Nothing is live until he says yes.
+
+1. **Sammy approves the privacy text first:** the private message lines in `src/content/legal.ts` (what is kept, 30 days, who can read it).
+2. Then the same steps as 00000, in the same order. `npx supabase db push` adds a sixth file, `20261025000000_private_messages.sql`. It only adds, and can run twice. The database must come before the room server and the app.
+
+**Between the room server and the app** nothing breaks: older apps don't have the button. Someone on an older app isn't shown messages until they update.
+
+**To undo:** republish the previous app update and web deployment, and deploy the previous room server. The new tables can stay.
+
+**Then check on two real phones:** a message alert with the app closed, tapping it while in a room, the keyboard over a chat, and leaving a room in the middle of one.
+
+**For the admin area:** reports now carry private messages (`docs/design/pages/moderation-console.md` › 2).
+
+---
+
 ## 00000. Waiting to go live: everything from both tests, as one version (2026-12-25)
 
 What it is: `docs/BUILD_NOTES.md` parts 23 to 26, on the branch `claude/glow-and-nightly`. It holds `claude/fix-the-rest`, the 11 main fixes and the danger button too, so **only this branch is merged**. Nothing is live until Sammy says yes. In this order:

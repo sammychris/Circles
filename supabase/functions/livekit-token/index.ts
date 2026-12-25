@@ -705,7 +705,7 @@ Deno.serve(async (req) => {
   // Phones that no longer have Circles are forgotten. Returns how many phones' alerts were accepted.
   async function sendAlerts(userIds: string[], body: string, data: Record<string, unknown>): Promise<number> {
     // Me › Notifications: people who turned this kind of alert off don't get it.
-    const pref = data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
+    const pref = data.about === 'message' ? 'messages' : data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
     if (pref) {
       const { data: off } = await admin.from('notification_prefs').select('user_id').in('user_id', userIds).eq(pref, false);
       const skip = new Set((off ?? []).map((r) => r.user_id as string));
@@ -1006,7 +1006,9 @@ Deno.serve(async (req) => {
     action !== 'go_in' &&
     action !== 'invite' &&
     action !== 'one_on_one_request' &&
-    action !== 'booking'
+    action !== 'booking' &&
+    action !== 'room_message' &&
+    action !== 'message_alert'
   ) {
     return json({ error: 'Unknown action' }, 400);
   }
@@ -1066,6 +1068,46 @@ Deno.serve(async (req) => {
       const words = cancel ? 'A time you had was cancelled. Open Circles to see.' : 'Someone booked a time with you. Open Hosting to see.';
       await inBackground(sendAlerts([tell], words, { kind: cancel ? 'booking_cancelled' : 'one_on_one_request' }));
     }
+    return json({ status: 'ok' });
+  }
+
+  // --- private messages (docs/design/pages/private-messages.md) ---
+  // Someone you aren't friends with can be written to only while you're both in the same room, any kind of
+  // room (Sammy, 2026-12-25). LiveKit says who is in it at this moment; the database checks everything else.
+  // To turn it off behind a door, take that door out of this list.
+  const MESSAGE_DOORS: string[] = ['talk', 'play', 'learn', 'support'];
+  if (action === 'room_message') {
+    if (!isPerson(body.to) || !isPerson(body.key) || typeof body.text !== 'string') return json({ error: 'Bad request' }, 400);
+    const { data: at } = await admin.from('rooms').select('door, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle();
+    let here: string[] = [];
+    if (at && MESSAGE_DOORS.includes(at.door as string)) {
+      try {
+        here = (await peopleIn([at.livekit_room_name])).get(at.livekit_room_name) ?? [];
+      } catch {
+        return json({ error: 'Could not reach the room' }, 503);
+      }
+    }
+    // The same answer whichever of the two isn't there. Unless it went already and only the answer got lost.
+    if (!here.includes(user.id) || !here.includes(body.to)) {
+      const { data: went } = await admin.from('private_messages').select('id, no, created_at').eq('from_id', user.id).eq('key', body.key).maybeSingle();
+      return json(went ? { id: went.id, no: went.no, at: went.created_at } : { code: 'left' });
+    }
+    const { data: made, error } = await admin.rpc('send_room_message', { p_from: user.id, p_to: body.to, p_text: body.text, p_key: body.key });
+    if (error) {
+      const code = ['closed', 'empty', 'too_fast', 'too_many', 'wait_for_answer'].find((c) => error.message.includes(c));
+      return code ? json({ code }) : json({ error: 'Could not send' }, 500);
+    }
+    return json(made);
+  }
+
+  // A friend's message just went (the app sends those straight to the database): ring their phone, if it's
+  // time to. It goes out as a kind every version of the app knows: an older one opens People, a newer one the
+  // chat itself. The words never leave the app, because anyone can see a lock screen. Messages in a room ring
+  // nobody: they show in the room.
+  if (action === 'message_alert') {
+    if (!isPerson(body.to)) return json({ error: 'Bad request' }, 400);
+    const { data: due } = await admin.rpc('private_alert_due', { p_from: user.id, p_to: body.to });
+    if (due === true) await inBackground(sendAlerts([body.to], `${nickname} sent you a message`, { kind: 'invitation', about: 'message', from: user.id, name: nickname }));
     return json({ status: 'ok' });
   }
 

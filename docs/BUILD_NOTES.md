@@ -96,7 +96,7 @@ I couldn't run these commands from the cloud, because the network here blocks Ex
 - **Up to 300 characters and 4 lines a message, and 5 messages in 10 seconds.** Faster than that, it says "Slow down a little". A changed app that tries to flood the chat is ignored by everyone else's phone.
 - **Names can't be faked.** The name on a message comes from the room server, not from the message, and phones aren't allowed to change their own name or host badge.
 - **You only see messages sent after you joined.** There's no history, because nothing is stored.
-- **Reports can't include chat messages yet**, because they aren't stored. People can copy a message (press and hold) into the report's "Tell us more" box.
+- **Reports can't include room chat messages**, because they aren't stored (private messages can: part 27). People can copy a message (press and hold) into the report's "Tell us more" box.
 
 **What you need to do**
 - Update the room server (`livekit-token`) the same way as before, so phones are allowed to send chat. It's in the list at the end.
@@ -870,6 +870,29 @@ Sammy kept his own design and said yes to two ideas for someone who opens Circle
 
 **Limits**
 - Reminders need the app on a phone with notifications allowed, and Circles opened at least once a week: a phone sets them for the next 7 nights each time. Not tested on a real phone.
+
+---
+
+## 27. Private messages (2026-12-25)
+
+Sammy: friends can write to each other any time, and anyone can write to someone while they're in the same room, support rooms too. Rules, words and limits: `docs/design/pages/private-messages.md`. Built on top of part 26, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**How it's built**
+- New: `20261025000000_private_messages.sql`, `src/lib/privateChat.ts`, `usePrivateChat.ts`, `useRoomPrivates.ts`, `outbox.ts`, `PrivateChatView`, `PrivateChatSheet` (in a room), `PrivateChatScreen` (in People), `Composer` (shared with room chat).
+- The tables can't be read or written by any phone, only through functions that check who's asking. Friends' messages go straight to the database. For two people in a room, the room server first asks the voice service who is in it, so the phone's word is never taken for it.
+- An open chat looks for news every 2.5 seconds, slower when it's quiet. In a room an empty nudge makes a new message show at once. The nudge carries no words.
+- An alert travels as the "invitation" kind that older versions already know, so an older app opens People instead of nothing.
+
+**Choices Claude made** (all easy to change): the chat closes when one of the two leaves the room, 30 days, 500 characters, the limits, no "seen", and a switch to hear only from friends.
+
+**Checked**
+- 24 new database checks: strangers, going round the app, blocked and un-saved in the middle of a chat, floods, reports after a take-back, deleted accounts, ages, bans.
+- On made-up phones: Talk, game and support rooms, guest to host, leaving and coming back, offline, a small phone, and the new app on the old database (it keeps the old friend page).
+
+**Limits**
+- Real phone alerts, a real keyboard over the chat, and a real voice connection that drops were not tested.
+- Not locked end to end. The privacy text says so, and is a draft until Sammy approves it.
+- Until the admin area exists, reported messages are read in Supabase › Table editor › `reports` (the `evidence` column).
 
 ---
 

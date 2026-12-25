@@ -25,7 +25,7 @@ export async function registerPush(): Promise<void> {
     if (!(await Notifications.getPermissionsAsync()).granted) return;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL, {
-        name: 'Invitations',
+        name: 'Invitations and messages',
         importance: Notifications.AndroidImportance.HIGH,
       });
       await Notifications.setNotificationChannelAsync(DANGER_CHANNEL, {

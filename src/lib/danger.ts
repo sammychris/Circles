@@ -1,6 +1,7 @@
 import { Linking } from 'react-native';
 import { supabase } from './supabase';
 import { call } from '../rooms/api';
+import { attachPrivate } from './privateChat';
 
 // The danger button (docs/BUILD_NOTES.md part 24). Pressing it alerts the Circles team straight away and
 // opens the danger page (components/DangerSheet.tsx).
@@ -18,6 +19,8 @@ export type Danger = {
   // What they wrote in a report, and what was on the table.
   details?: string;
   evidence?: string | null;
+  // Pressed from a private chat: its messages go with the report (the one tapped, or the latest).
+  privateChat?: { messageId: string | null };
   // A host pressed it for someone in their room (atRisk).
   forGuest?: boolean;
   // And the help page was sent to that person's phone.
@@ -54,6 +57,8 @@ export async function raiseDanger(d: Danger): Promise<{ id: string; alerted: boo
       () => {},
     );
   }
+  const about = d.threat ?? d.atRisk;
+  if (d.privateChat && about) void attachPrivate(about.id, d.privateChat.messageId).catch(() => {});
   keepTrying(raised.id);
   return raised;
 }

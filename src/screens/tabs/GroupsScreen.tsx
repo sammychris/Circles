@@ -7,6 +7,11 @@ import { Button } from '../../components/Button';
 import { FilterChip } from '../../components/FilterChip';
 import { Sheet } from '../../components/Sheet';
 import { TopIcon } from '../../components/TopIcon';
+import { PrivateRow } from '../../components/PrivateRow';
+import { ReportSheet } from '../../components/ReportSheet';
+import { BlockSheet } from '../../components/BlockSheet';
+import { closedPrivateChats, myPrivateChats, type PrivateChat, type PrivatePerson } from '../../lib/privateChat';
+import type { Danger } from '../../lib/danger';
 import { ShowSome } from '../../components/ShowSome';
 import { InviteSheet } from '../../components/InviteSheet';
 import { WEB_URL } from '../../config';
@@ -26,6 +31,9 @@ import { TITLE_MAX } from '../../rooms/start';
 import { useSchedule } from '../../rooms/useSchedule';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
 
+// A report about a closed chat takes the latest messages along.
+const LATEST = { messageId: null };
+
 // People (was Groups; Sammy, 2026-10-11): Next up and invitations on top, then Friends | Groups.
 // Friends are people you saved who saved you back; groups meet every week. It replaces the separate
 // "My people" page, which Home's Friends card used to open.
@@ -39,6 +47,8 @@ export function GroupsScreen({
   onStartGroup,
   onOpenGroup,
   onSeenInvitations,
+  onOpenChat,
+  onDanger,
 }: {
   me: { id: string };
   nickname: string;
@@ -52,6 +62,9 @@ export function GroupsScreen({
   onOpenGroup: (groupId: string, first?: Group) => void;
   // Opening Groups clears the dot on its tab.
   onSeenInvitations?: () => void;
+  // Your messages with a friend.
+  onOpenChat: (person: PrivatePerson) => void;
+  onDanger: (danger: Danger) => void;
 }) {
   const colors = useColors();
   const edges = useScreenEdges();
@@ -64,6 +77,30 @@ export function GroupsScreen({
   const [adding, setAdding] = useState(false);
   // A friend's name, tapped.
   const [friend, setFriend] = useState<PersonRef | null>(null);
+  // Your messages with them. Null: this version's messages aren't live yet, so a friend opens as before.
+  const [chats, setChats] = useState<PrivateChat[] | null>(null);
+  // People who wrote to you and whose chat is closed now: they can still be reported.
+  const [closed, setClosed] = useState<PrivatePerson[]>([]);
+  const [reporting, setReporting] = useState(false);
+  const [blocking, setBlocking] = useState<PrivatePerson | null>(null);
+  const loadChats = useCallback(async () => {
+    try {
+      const list = await myPrivateChats();
+      setChats(list);
+      if (list) setClosed(await closedPrivateChats());
+    } catch {
+      // Shown next time; the rest of the page still works.
+    }
+  }, []);
+  useEffect(() => {
+    void loadChats();
+    const timer = setInterval(() => void loadChats(), 15_000);
+    return () => clearInterval(timer);
+  }, [loadChats]);
+  const chatWith = (id: string) => chats?.find((c) => c.friend && c.person.id === id);
+  // Whoever wrote last comes first.
+  const friends = people && [...people].sort((a, b) => (chatWith(b.id)?.lastAt.getTime() ?? 0) - (chatWith(a.id)?.lastAt.getTime() ?? 0));
+  const newOnes = (chats ?? []).filter((c) => c.friend).reduce((n, c) => n + c.unread, 0);
   const schedule = useSchedule(me.id, true);
   // Invite a friend: a link to Circles, for someone who isn't a friend here yet.
   const shareCircles = async () => {
@@ -187,7 +224,7 @@ export function GroupsScreen({
             tintColor={colors.textMeta}
             onRefresh={async () => {
               setRefreshing(true);
-              await Promise.all([load(), schedule.load(), loadInvites()]);
+              await Promise.all([load(), schedule.load(), loadInvites(), loadChats()]);
               setRefreshing(false);
             }}
           />
@@ -250,7 +287,7 @@ export function GroupsScreen({
         ) : null}
 
         <View accessibilityRole="radiogroup" accessibilityLabel="Show" style={{ flexDirection: 'row', gap: space[2] }}>
-          <FilterChip label="Friends" selected={side === 'friends'} onPress={() => setSide('friends')} />
+          <FilterChip label={newOnes > 0 ? `Friends, ${newOnes} new` : 'Friends'} selected={side === 'friends'} onPress={() => setSide('friends')} />
           <FilterChip label="Groups" selected={side === 'groups'} onPress={() => setSide('groups')} />
         </View>
 
@@ -269,7 +306,7 @@ export function GroupsScreen({
               <View style={{ gap: space[2] }}>
                 <Text variant="heading">No friends yet</Text>
                 <Text variant="body" color="textSoft">
-                  {'After a room, save people you clicked with. If they save you back, they show up here.'}
+                  {'After a room, save people you clicked with. If they save you back, they show up here, and you can write to each other.'}
                 </Text>
                 {/* Needs the web version's address for the link; hidden until it's online. */}
                 {WEB_URL ? (
@@ -294,9 +331,11 @@ export function GroupsScreen({
                 </View>
                 <View>
                   <ShowSome
-                    items={people}
+                    items={friends ?? people}
                     noun="friends"
-                    render={(p) => (
+                    render={(p) => chats ? (
+                      <PrivateRow key={p.id} person={p} chat={chatWith(p.id)} onPress={() => onOpenChat(p)} />
+                    ) : (
                       <Pressable
                         key={p.id}
                         accessibilityRole="button"
@@ -317,7 +356,7 @@ export function GroupsScreen({
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
                     <Bell size={size.icon} color={colors.textSoft} strokeWidth={size.iconStroke} />
                     <Text variant="meta" color="textSoft" style={{ flex: 1 }}>
-                      Get an alert when your friends invite you.
+                      {chats ? 'Get an alert when a friend writes or invites you.' : 'Get an alert when your friends invite you.'}
                     </Text>
                     <Button
                       label="Turn on"
@@ -340,6 +379,7 @@ export function GroupsScreen({
                 </View>
               </>
             )}
+            {closed.length > 0 ? <Button label="Report someone from a closed chat" variant="quiet" onPress={() => setReporting(true)} /> : null}
           </View>
         ) : (
           <View style={{ gap: space[5] }}>
@@ -439,6 +479,28 @@ export function GroupsScreen({
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: space[4] }} pointerEvents="none">
         <Toast message={toast} onDone={() => setToast(null)} />
       </View>
+      <ReportSheet
+        visible={reporting}
+        roomId={null}
+        people={closed}
+        startWith={null}
+        privateChat={LATEST}
+        onClose={() => setReporting(false)}
+        onAlsoBlock={(p) => setTimeout(() => setBlocking(p), motion.slow)}
+        onDanger={(p, details) =>
+          setTimeout(() => onDanger({ room: null, atRisk: p, threat: null, others: [], details, separate: null, privateChat: LATEST }), motion.slow)
+        }
+      />
+      <BlockSheet
+        me={me.id}
+        person={blocking}
+        onClose={() => setBlocking(null)}
+        onBlocked={(p) => {
+          setBlocking(null);
+          setToast(`${p.nickname} is blocked. Undo in Me, Blocked people.`);
+          void Promise.all([load(), loadChats()]);
+        }}
+      />
       <Sheet visible={!!friend} onClose={() => setFriend(null)}>
         {friend ? (
           <>

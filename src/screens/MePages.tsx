@@ -11,7 +11,7 @@ import { Text } from '../components/Text';
 import { TextField } from '../components/TextField';
 import { Toast } from '../components/Toast';
 import { lookKnown, rememberLook, useLook, type Look } from '../lib/avatars';
-import { ProfileError, myAlertPrefs, sendFeedback, setAlertPrefs, updateMyProfile, type AlertPrefs } from '../lib/profile';
+import { ProfileError, myAlertPrefs, sendFeedback, setAlertPrefs, setMessagePrefs, updateMyProfile, type AlertPrefs } from '../lib/profile';
 import { alertsAllowed, turnOnAlerts } from '../lib/push';
 import { clearReminders, remindersOn, setRemindersOn } from '../lib/reminders';
 import { listBlocked, unblockPerson, type Blocked } from '../lib/safety';
@@ -125,7 +125,8 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
   const change = (next: AlertPrefs) => {
     const before = prefs;
     setPrefs(next);
-    void setAlertPrefs(next).catch(() => {
+    const message = next.messages !== prefs?.messages || next.roomMessages !== prefs?.roomMessages;
+    void (message ? setMessagePrefs(next) : setAlertPrefs(next)).catch(() => {
       setPrefs(before);
       setToast("That didn't save. Check that you're online.");
     });
@@ -178,6 +179,9 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
       {prefs ? (
         <View style={{ gap: space[2] }}>
           <SwitchRow title="Invitations from friends" value={prefs.invitations} onChange={(v) => change({ ...prefs, invitations: v })} />
+          {prefs.messages !== undefined ? (
+            <SwitchRow title="Messages from friends" line="The alert never shows what they wrote" value={prefs.messages} onChange={(v) => change({ ...prefs, messages: v })} />
+          ) : null}
           <SwitchRow
             title="Room reminders"
             line="15 minutes before rooms you said Remind me to"
@@ -189,6 +193,14 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
           />
           {isHost ? (
             <SwitchRow title="One-on-one requests" line="When someone asks you for a session" value={prefs.hostRequests} onChange={(v) => change({ ...prefs, hostRequests: v })} />
+          ) : null}
+          {prefs.roomMessages !== undefined ? (
+            <SwitchRow
+              title="Messages from people in my room"
+              line="Off: only your friends can write to you"
+              value={prefs.roomMessages}
+              onChange={(v) => change({ ...prefs, roomMessages: v })}
+            />
           ) : null}
         </View>
       ) : null}

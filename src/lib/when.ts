@@ -28,6 +28,13 @@ export function dayAndTime(at: Date, now = new Date()): string {
   return `${DAYS[at.getDay()].slice(0, 3)} ${at.getDate()} ${MONTHS[at.getMonth()]} at ${time}`;
 }
 
+// A day that has passed: "Friday" within a week, "Fri 16 Oct" before that.
+export function pastDay(at: Date, now = new Date()): string {
+  return dayDiff(at, now) > -7 ? DAYS[at.getDay()] : `${DAYS[at.getDay()].slice(0, 3)} ${at.getDate()} ${MONTHS[at.getMonth()]}`;
+}
+
+export const sameDay = (a: Date, b: Date) => dayDiff(a, b) === 0;
+
 // "In 25 min", "In 2 hours", "Now" (from its start, for 2 hours), "Ended".
 export function inWords(at: Date, now = new Date()): string {
   const mins = Math.round((at.getTime() - now.getTime()) / 60_000);

@@ -19,16 +19,17 @@ export const CHAT_MAX_LINES = 4;
 const INVISIBLE = /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
 // Trims, removes invisible characters and limits the length. Empty means "don't send".
-export function cleanChat(text: string): string {
+// Private messages use the same rules with more room (src/lib/privateChat.ts).
+export function cleanChat(text: string, max = CHAT_MAX, maxLines = CHAT_MAX_LINES): string {
   let lines = 0;
   const clean = text
     .replace(INVISIBLE, '')
     .replace(/\r\n?/g, '\n')
     .replace(/\n{2,}/g, '\n\n')
-    .replace(/\n/g, () => (++lines < CHAT_MAX_LINES ? '\n' : ' '))
+    .replace(/\n/g, () => (++lines < maxLines ? '\n' : ' '))
     .trim();
   // Counted in characters, not code units, so an emoji is never cut in half.
-  return Array.from(clean).slice(0, CHAT_MAX).join('').trim();
+  return Array.from(clean).slice(0, max).join('').trim();
 }
 
 // Our own UTF-8 encoding, so chat doesn't depend on TextEncoder/TextDecoder being on every phone.

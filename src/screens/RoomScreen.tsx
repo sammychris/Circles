@@ -8,6 +8,7 @@ import { InviteSheet } from '../components/InviteSheet';
 import { setInRoom } from '../lib/reminders';
 import { Button } from '../components/Button';
 import { ChatSheet } from '../components/ChatSheet';
+import { PrivateChatSheet } from '../components/PrivateChatSheet';
 import { Chip } from '../components/Chip';
 import { CountdownRing } from '../components/CountdownRing';
 import { HelpModal } from '../components/HelpModal';
@@ -47,6 +48,8 @@ import { ScoreSheet } from '../games/mode/ScoreSheet';
 import { GAMES } from '../games/registry';
 import { AppealSheet, HandsSheet, HostActionsSheet, REMOVAL_REASONS, RemoveSheet } from '../components/host/HostSheets';
 import { utf8Decode, utf8Encode } from '../rooms/chat';
+import type { PrivatePerson } from '../lib/privateChat';
+import { useRoomPrivates } from '../lib/useRoomPrivates';
 import { appealRemoval, endSession, endSupportRoom, hostAction, listSupportRooms, sendInvitations, syncSession, tellLeft, type RemovalReason } from '../rooms/api';
 import { submitReport } from '../lib/safety';
 import { within, type Danger, type DangerPerson } from '../lib/danger';
@@ -143,6 +146,12 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   // Web only, shown once: browsers may cut the sound when the screen locks (link-first.md › The room).
   const [tabNoteOpen, setTabNoteOpen] = useState(Platform.OS === 'web' && !tabNoteShown);
   const [reportPerson, setReportPerson] = useState<SheetPerson | null>(null);
+  // The report is about a private chat: its messages go along instead of what's on the table.
+  const [reportPrivateOf, setReportPrivateOf] = useState<{ messageId: string | null } | null>(null);
+  // Closed, however it was closed: the next report starts as an ordinary one.
+  useEffect(() => {
+    if (!reportOpen) setReportPrivateOf(null);
+  }, [reportOpen]);
   // People who saved you back: friends, not a secret any more.
   const [friends, setFriends] = useState<Set<string>>(new Set());
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -514,8 +523,10 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         return next;
       });
       try {
-        if (wasSaved) await unsavePerson(me.id, person.id);
-        else {
+        if (wasSaved) {
+          await unsavePerson(me.id, person.id);
+          setFriends((s) => new Set([...s].filter((id) => id !== person.id)));
+        } else {
           await savePerson(me.id, person);
           // They had saved you already: now you both know.
           const list = await myConnections().catch(() => []);
@@ -613,7 +624,32 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   useEffect(() => {
     if (chatOpen) setChatReadAt(lastChatAt);
   }, [chatOpen, lastChatAt]);
-  const unread = chatOpen ? 0 : chat.filter((m) => !m.mine && m.at > chatReadAt).length;
+  // --- private messages: with anyone in the room, while you're both in it (private-messages.md) ---
+  const { ready: privatesReady, chats: privateChats, refresh: lookPrivates } = useRoomPrivates(others.filter((p) => !blockedIds.has(p.id)).map((p) => p.id), connected);
+  const [privateWith, setPrivateWith] = useState<PrivatePerson | null>(null);
+  const openPrivate = useCallback(
+    (p: PrivatePerson) => {
+      setPrivateWith({ id: p.id, nickname: p.nickname });
+      untell(`private-${p.id}`);
+    },
+    [untell],
+  );
+  const privateUnread = privateChats.reduce((n, c) => n + (c.person.id === privateWith?.id ? 0 : c.unread), 0);
+  const unread = (chatOpen ? 0 : chat.filter((m) => !m.mine && m.at > chatReadAt).length) + privateUnread;
+  // Someone wrote just to you: said once for each new one, and gone again when it's read.
+  const toldPrivate = useRef(new Map<string, number>());
+  useEffect(() => {
+    for (const c of privateChats) {
+      const at = c.lastAt.getTime();
+      if (c.unread === 0 || c.person.id === privateWith?.id) {
+        toldPrivate.current.set(c.person.id, at);
+        untell(`private-${c.person.id}`);
+      } else if (!c.lastMine && (toldPrivate.current.get(c.person.id) ?? 0) < at) {
+        toldPrivate.current.set(c.person.id, at);
+        tell(`private-${c.person.id}`, `${c.person.nickname} wrote to you`, 'Only the two of you see it.', [{ label: 'Read it', onPress: () => openPrivate(c.person) }]);
+      }
+    }
+  }, [privateChats, privateWith, tell, untell, openPrivate]);
   // Chat opens with the mics (two people). In a support room it opens as soon as a trained host is there
   // with you, so the wait for a third person isn't silent; talking still waits for three.
   const chatPaused =
@@ -634,6 +670,8 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   const [gone, setGone] = useState<{ id: string; nickname: string; isHost: boolean; how: 'left' | 'lost' }[]>([]);
   const wereHere = useRef(new Map<string, Person>());
   const { onData } = voice;
+  const lookPrivatesNow = useRef(() => {});
+  lookPrivatesNow.current = () => void lookPrivates();
   useEffect(
     () =>
       onData('presence', (payload, from) => {
@@ -641,6 +679,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
           const msg = JSON.parse(utf8Decode(payload)) as { k?: string; game?: string };
           if (msg.k === 'bye') byes.current.add(from.id);
           // They saved you back. Believed only once your own list says so.
+          else if (msg.k === 'private') lookPrivatesNow.current();
           else if (msg.k === 'friends')
             void myConnections().then((list) => {
               setFriends(new Set(list.map((f) => f.id)));
@@ -935,7 +974,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     onLeft(null, true);
   }
 
-  function pressDanger(about: { threat?: DangerPerson; atRisk?: DangerPerson; details?: string; evidence?: string | null; forGuest?: boolean; helpOpened?: boolean }) {
+  function pressDanger(about: { threat?: DangerPerson; atRisk?: DangerPerson; details?: string; evidence?: string | null; forGuest?: boolean; helpOpened?: boolean; privateChat?: { messageId: string | null } }) {
     const canRemove = iAmHost && !oneOnOne;
     onDanger({
       room: room ? { id: room.id, oneOnOne } : null,
@@ -945,6 +984,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       others: others.map((p) => ({ id: p.id, nickname: p.nickname })),
       details: about.details,
       evidence: about.evidence,
+      privateChat: about.privateChat,
       forGuest: about.forGuest,
       helpOpened: about.helpOpened,
       canRemove,
@@ -1620,6 +1660,15 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
           setProfileFromChat(false);
           setTimeout(() => pressDanger({ threat: { id: p.id, nickname: p.nickname } }), motion.slow);
         }}
+        onMessage={
+          privatesReady && profile && !blockedIds.has(profile.id) && others.some((p) => p.id === profile.id)
+            ? (p) => {
+                setProfile(null);
+                setProfileFromChat(false);
+                setTimeout(() => openPrivate(p), motion.slow);
+              }
+            : undefined
+        }
       />
       <BlockSheet me={me.id} person={toBlock} onClose={() => setToBlock(null)} onBlocked={onBlocked} />
       {canInvite && room ? (
@@ -1647,14 +1696,17 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         roomId={room?.id ?? null}
         people={others.map((p) => ({ id: p.id, nickname: p.nickname }))}
         startWith={reportPerson}
-        evidence={reportEvidence}
+        evidence={reportPrivateOf ? null : reportEvidence}
+        privateChat={reportPrivateOf}
         onClose={() => setReportOpen(false)}
         onAlsoBlock={(p) => setToBlock(p)}
         onSeeHelp={() => {
           setReportOpen(false);
           onOpenHelp();
         }}
-        onDanger={(p, details) => setTimeout(() => pressDanger({ atRisk: p, details, evidence: reportEvidence }), motion.slow)}
+        onDanger={(p, details) =>
+          setTimeout(() => pressDanger({ atRisk: p, details, evidence: reportPrivateOf ? null : reportEvidence, privateChat: reportPrivateOf ?? undefined }), motion.slow)
+        }
       />
       {room ? (
         <PutOnTableSheet
@@ -1777,6 +1829,14 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
           setHostCardShown(null);
           setTimeout(() => setProfile({ id: c.userId, nickname: c.nickname, isHost: true }), motion.slow);
         }}
+        onMessage={
+          privatesReady && hostCardShown && !blockedIds.has(hostCardShown.userId) && others.some((p) => p.id === hostCardShown.userId)
+            ? (c) => {
+                setHostCardShown(null);
+                setTimeout(() => openPrivate({ id: c.userId, nickname: c.nickname }), motion.slow);
+              }
+            : undefined
+        }
       />
       <RequestSheet
         card={askingHost}
@@ -1860,12 +1920,47 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         pausedReason={chatPaused}
         onSend={voice.sendChat}
         onTakeBack={voice.takeBack}
+        privates={privateChats}
+        onPrivate={(p) => {
+          setChatOpen(false);
+          setTimeout(() => openPrivate(p), motion.slow);
+        }}
         onPerson={(p) => {
           setChatOpen(false);
           setProfileFromChat(true);
           // Let the chat slide away first: two sheets can't swap in the same moment on every phone.
           setTimeout(() => openProfile(p), motion.slow);
         }}
+      />
+      <PrivateChatSheet
+        me={me.id}
+        person={connected ? privateWith : null}
+        room={{
+          id: room?.id ?? '',
+          here: !!privateWith && others.some((p) => p.id === privateWith.id),
+          friend: !!privateWith && friends.has(privateWith.id),
+          paused: chatPaused,
+        }}
+        onClose={() => {
+          setPrivateWith(null);
+          void lookPrivates();
+        }}
+        onMore={(p) => {
+          setPrivateWith(null);
+          setTimeout(() => openProfile(p), motion.slow);
+        }}
+        onReport={(p, messageId) => {
+          setPrivateWith(null);
+          setReportPerson(p);
+          setReportPrivateOf({ messageId });
+          setTimeout(() => setReportOpen(true), motion.slow);
+        }}
+        onBlock={(p) => {
+          setPrivateWith(null);
+          setTimeout(() => setToBlock(p), motion.slow);
+        }}
+        // Their phone looks now instead of in a few seconds. No words go this way.
+        onSent={() => privateWith && void publishData('presence', utf8Encode(JSON.stringify({ k: 'private' })), [privateWith.id])}
       />
       <LeaveSheet
         ask={leaveAsk}

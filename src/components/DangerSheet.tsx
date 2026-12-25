@@ -196,6 +196,12 @@ export function DangerSheet({ me, danger, onClose }: { me: string; danger: Dange
         ) : null}
       </View>
 
+      {danger.privateChat ? (
+        <Text variant="meta" color="textSoft">
+          Your last messages with each other go to the Circles team too.
+        </Text>
+      ) : null}
+
       {EMERGENCY_NUMBER ? (
         <View style={{ gap: space[2] }}>
           <Button

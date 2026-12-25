@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { AlertTriangle, Ban, Bookmark, Check, Flag } from 'lucide-react-native';
+import { AlertTriangle, Ban, Bookmark, Check, Flag, MessageCircle, Users } from 'lucide-react-native';
 import { border, size, space, useColors } from '../theme';
 import { Avatar } from './Avatar';
 import { Button } from './Button';
@@ -19,10 +19,14 @@ type Props = {
   onReport: (person: SheetPerson) => void;
   // The danger button: this person is putting you in danger. Alerts the Circles team at once.
   onDanger: (person: SheetPerson) => void;
+  // Write to them, just the two of you. Missing where you can't.
+  onMessage?: (person: SheetPerson) => void;
+  // From your chat with a friend: a room for the two of you.
+  onInvite?: (person: SheetPerson) => void;
 };
 
 // Tap someone in the room (docs/screens/08-mini-profile.png). Only the nickname is ever shown.
-export function MiniProfileSheet({ person, saved, friend = false, onClose, onToggleSave, onBlock, onReport, onDanger }: Props) {
+export function MiniProfileSheet({ person, saved, friend = false, onClose, onToggleSave, onBlock, onReport, onDanger, onMessage, onInvite }: Props) {
   const colors = useColors();
   if (!person) return null;
   // Three side by side, on the smallest phones too.
@@ -43,7 +47,22 @@ export function MiniProfileSheet({ person, saved, friend = false, onClose, onTog
         </View>
       </View>
 
-      <View style={{ gap: space[2] }}>
+      {onInvite ? (
+        <Button
+          label={`Invite ${person.nickname} to a room`}
+          variant="primary"
+          icon={<Users size={size.iconButton20} color={colors.onEmber} strokeWidth={size.iconStroke} />}
+          onPress={() => onInvite(person)}
+        />
+      ) : null}
+      <View style={{ gap: space[3] }}>
+        {onMessage ? (
+          <Button
+            label={`Message ${person.nickname}`}
+            icon={<MessageCircle size={size.iconButton20} color={colors.text} strokeWidth={size.iconStroke} />}
+            onPress={() => onMessage(person)}
+          />
+        ) : null}
         <Button
           label={saved ? `Saved ${person.nickname}` : `Save ${person.nickname}`}
           variant={saved ? 'secondary' : 'primary'}
@@ -59,7 +78,7 @@ export function MiniProfileSheet({ person, saved, friend = false, onClose, onTog
           style={saved ? { borderWidth: border.selected, borderColor: colors.selectedBorder } : undefined}
         />
         <Text variant="meta" color="textMeta" center>
-          {friend ? `You and ${person.nickname} are friends. Find each other in People.` : `It's secret. Only if ${person.nickname} saves you too do you both find out.`}
+          {friend ? onInvite ? 'Tap to remove them from your friends.' : `You and ${person.nickname} are friends. Find each other in People.` : `It's secret. Only if ${person.nickname} saves you too do you both find out.`}
         </Text>
       </View>
 

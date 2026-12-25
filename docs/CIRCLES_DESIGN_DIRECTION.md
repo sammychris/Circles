@@ -435,6 +435,7 @@ The circle-of-seats drawing (or another simple shape drawing), one `title`, one 
 | Game mode: the full game screen, movement, sound, buzz | `docs/design/pages/game-mode.md` |
 | Bottom bar; Home changes; Explore, Groups, Me | `docs/design/pages/tabs.md` |
 | Lit doors on Home; the nightly hour | `docs/design/pages/nightly-hour.md` |
+| Private messages: friends' chats, messages in a room | `docs/design/pages/private-messages.md` |
 | Room preview | `docs/design/pages/room-preview.md` |
 | Notifications | `docs/design/pages/notifications.md` |
 | Group detail (was Circle detail) | `docs/design/pages/circle-detail.md` (same page shape for every group; paid version in `docs/design/pages/paid-groups.md`) |

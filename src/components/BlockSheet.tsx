@@ -10,6 +10,7 @@ import { Text } from './Text';
 
 const WHAT_IT_DOES = [
   "You won't be matched into the same room.",
+  "You can't write to each other.",
   "You won't hear them if you're ever in the same room.",
   'Any save between you is removed. They aren\'t told.',
 ];
