@@ -58,6 +58,6 @@ module.exports = async ({ as, fails, check, assert, db }) => {
     for (let i = 0; i < 6; i++) await as(a, "select public.submit_report($1, 'x', null, 'danger', $2)", [b, `${i} ${'long '.repeat(60)}`]);
     const r = (await db.query('select details, urgent from public.reports where reporter_id = $1', [a])).rows;
     assert.strictEqual(r.length, 1);
-    assert(r[0].details.length <= 500 && r[0].details.includes('5 long'));
+    assert(r[0].details.length <= 4000 && r[0].details.includes('5 long') && r[0].details.includes('0 long'));
   });
 };

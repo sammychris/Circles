@@ -14,10 +14,13 @@ const SUPABASE_STUB = `
   create role service_role nologin bypassrls;
   create schema auth;
   create table auth.users (id uuid primary key, is_anonymous boolean default true);
+  -- What the sign-in carries besides who it is: aal2 means the second step (the 6-digit code) was done.
+  create function auth.jwt() returns jsonb language sql stable as
+    $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema public, auth to anon, authenticated, service_role;
-  grant execute on function auth.uid() to anon, authenticated;
+  grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   -- Supabase Storage, as far as the migrations use it.
@@ -33,6 +36,14 @@ const SUPABASE_STUB = `
   grant all on storage.objects to anon, authenticated, service_role;
   grant select on storage.buckets to anon, authenticated, service_role;
 `;
+
+// Since 30 October 2026, Supabase gives nobody access to tables made after that date, not even the server.
+// The live database has the files up to 20261019; every later one meets this rule.
+const NEW_TABLES_CLOSED = `
+  alter default privileges in schema public revoke all on tables from anon, authenticated, service_role;
+  alter default privileges in schema public revoke all on sequences from anon, authenticated, service_role;
+`;
+const FIRST_AFTER = '20261020000000';
 
 let passed = 0;
 async function check(name, fn) {
@@ -52,7 +63,12 @@ async function main() {
   const files = fs.readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort();
   // Every migration must run cleanly, and again a second time (they are pasted by hand).
   for (const round of [1, 2]) {
+    let closed = false;
     for (const file of files) {
+      if (round === 1 && !closed && file >= FIRST_AFTER) {
+        await db.exec(NEW_TABLES_CLOSED);
+        closed = true;
+      }
       try {
         await db.exec(fs.readFileSync(path.join(MIGRATIONS, file), 'utf8'));
       } catch (e) {
