@@ -165,7 +165,7 @@ export function MafiaBody({ g, secret, gameKey, me, people, starter, onMove, onP
           </View>
         </View>
       );
-    } else if (!night) {
+    } else if (g.phase === 'day') {
       choices = (
         <View style={{ gap: space[2] }}>
           <Text variant="bodyStrong">{`Talk it over, then vote. ${g.voted} of ${living.length} have voted.`}</Text>
@@ -188,13 +188,15 @@ export function MafiaBody({ g, secret, gameKey, me, people, starter, onMove, onP
       : g.winner === 'mafia'
         ? 'Mafia wins'
         : 'Game over'
-    : `${night ? 'Night' : 'Day'} ${g.round}`;
+    : g.phase === 'cards'
+      ? 'Your role'
+      : `${night ? 'Night' : 'Day'} ${g.round}`;
 
   return (
     <GameStage
       kind="mafia"
       gameKey={gameKey}
-      turn={{ text: turnText, clock: over ? undefined : clock(left), Icon: over ? undefined : night ? Moon : Sun }}
+      turn={{ text: turnText, clock: over ? undefined : clock(left), Icon: over ? undefined : night || g.phase === 'cards' ? Moon : Sun }}
       faces={(id) => ({ dim: g.out.includes(id) })}
       night={night}
       won={over}
@@ -214,7 +216,11 @@ export function MafiaBody({ g, secret, gameKey, me, people, starter, onMove, onP
             ) : null
           ) : iAmOut ? (
             <Text variant="body" color="textSoft">
-              {"You're out of this game. You can still listen, talk and chat."}
+              {"You're out of this game. Listen in, and keep what you know to yourself until it ends."}
+            </Text>
+          ) : !player && !narrator ? (
+            <Text variant="body" color="textSoft">
+              {g.players.includes(me) ? 'Getting your role…' : "You're watching. You're in the next game."}
             </Text>
           ) : night && player?.role === 'town' ? (
             <Text variant="body" color="textSoft" center>

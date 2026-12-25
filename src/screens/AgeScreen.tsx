@@ -5,7 +5,7 @@ import { Button } from '../components/Button';
 import { TextField } from '../components/TextField';
 import { ErrorLine } from '../components/ErrorLine';
 import { supabase } from '../lib/supabase';
-import { looksOffline, parseDateOfBirth, toIsoDate } from '../lib/validation';
+import { ageOn, dateInWords, looksOffline, parseDateOfBirth, toIsoDate } from '../lib/validation';
 import { OFFLINE_TEXT } from './EmailScreen';
 import { space } from '../theme';
 
@@ -18,17 +18,20 @@ export function AgeScreen({ onSaved, onBack }: Props) {
   const [year, setYear] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The date is read back before it's saved: it can only be given once.
+  const [checking, setChecking] = useState<Date | null>(null);
   const monthRef = useRef<TextInput>(null);
   const yearRef = useRef<TextInput>(null);
 
   const complete = parseDateOfBirth(day, month, year) !== null;
 
-  async function save() {
+  function check() {
     const dob = parseDateOfBirth(day, month, year);
-    if (!dob) {
-      setError('Check the date.');
-      return;
-    }
+    if (!dob) setError('Check the date.');
+    else setChecking(dob);
+  }
+
+  async function save(dob: Date) {
     setBusy(true);
     setError(null);
     const { error: saveError } = await supabase.rpc('set_date_of_birth', { dob: toIsoDate(dob) });
@@ -53,6 +56,28 @@ export function AgeScreen({ onSaved, onBack }: Props) {
 
   const digitsOnly = (t: string) => t.replace(/\D/g, '');
 
+  if (checking) {
+    const change = () => {
+      setChecking(null);
+      setError(null);
+    };
+    return (
+      <AuthLayout
+        title="Is this right?"
+        body={`You were born on ${dateInWords(checking)}, so you're ${ageOn(checking)}. Check the year: you can't change this later by yourself.`}
+        onBack={busy ? undefined : change}
+        backHint="Takes you back to change the date"
+        footer={
+          <>
+            {error ? <ErrorLine message={error} /> : null}
+            <Button label="Yes, that's right" variant="primary" loading={busy} onPress={() => void save(checking)} />
+            <Button label="Change the date" variant="quiet" disabled={busy} onPress={change} />
+          </>
+        }
+      />
+    );
+  }
+
   return (
     <AuthLayout
       title="Before your first room"
@@ -60,7 +85,7 @@ export function AgeScreen({ onSaved, onBack }: Props) {
       onBack={onBack}
       backHint="Takes you back to Home"
       footer={
-        <Button label="Continue" variant="primary" loading={busy} disabled={!complete} onPress={() => void save()} />
+        <Button label="Continue" variant="primary" disabled={!complete} onPress={check} />
       }
     >
       <View style={{ gap: space[2] }}>

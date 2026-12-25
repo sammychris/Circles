@@ -205,7 +205,9 @@ export function ImpostorTable({
             {wordBlock()}
             <Text variant="body" color="textSoft" center>
               {!playing
-                ? 'You can still talk. You can play from the next game.'
+                ? round.number < ROUNDS_PER_GAME
+                  ? "You're in from the next round. You can talk meanwhile."
+                  : "You're in the next game. You can talk meanwhile."
                 : hidden
                   ? 'Tap above when nobody can see your screen.'
                   : card === ''

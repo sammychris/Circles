@@ -1,7 +1,27 @@
 # Circles: what's next
 
 The to-do list for the next Claude Code session. Read it after `docs/PROGRESS.md`.
-Last updated 2026-10-11.
+Last updated 2026-12-24.
+
+---
+
+## 000. Waiting to go live: the 11 main fixes (2026-12-24)
+
+What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy says yes. In this order:
+
+1. **Database:** `npx supabase db push` (one new file, `20261020000000_login_tries.sql`; it only adds two tables and a function). It must come before step 2, or logging in fails.
+2. **Room server:** `npx supabase functions deploy livekit-token --use-api`. Older apps keep working with it.
+3. **App:** `npx expo export --platform web` and `npx eas-cli deploy --prod` for the browser, then `npx eas-cli update --channel preview --environment development --message "Main fixes"` for phones. No new build is needed. People in one room should all have the new version, or a game can still end when its starter leaves.
+
+**To undo:** put the previous app version back (`npx eas-cli update:republish`, and the earlier web deployment), and deploy the previous room server from `main`. The new tables can stay: nothing else uses them.
+
+**Then check on two real phones:** voice in a room, Android's Back button in a room, a game when its starter leaves, and a long pop-up.
+
+**Left on purpose:**
+- The 23 smaller faults and the game rule questions in the test report.
+- Whether the Mafia narrator's mic should stay on at night.
+- `login_failures` (the old table) can be dropped once the new room server has run for a while.
+- Draughts and Chess play a random allowed move when time runs out, not a good one.
 
 ---
 
@@ -33,7 +53,7 @@ Claude clicked through the whole app in Chrome at phone size (Playwright, two te
 1. **Play now and Find my room skip rooms people started** (`pickRoom` in the room server: `if (room.custom) return false`). With few users, two people end up alone in separate rooms. Proposed: fill started rooms marked Anyone too.
 2. **Lag:** a Ludo dice roll takes about 1.2 s to show on both phones even on fast internet. Every move goes to Supabase and back (about 270 ms each way from Sammy's computer), plus a 0.6 s dice animation. Worse on mobile data.
 3. **Joining a room takes 5 to 6 seconds.**
-4. **Log out and Delete my account do nothing in the browser:** they use `Alert.alert`, which doesn't work on web. Phones are fine.
+4. ~~**Log out and Delete my account do nothing in the browser.**~~ Fixed; Cancel and End this group too (2026-12-24).
 5. **Start a room:** "Who can join?" has nothing picked; it should start on Anyone.
 
 **Sammy's requests, to talk over before building:**

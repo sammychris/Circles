@@ -86,6 +86,8 @@ type Props = {
   onExplore: () => void;
   // The bell: Activity.
   onActivity: () => void;
+  // The room you're in while it's minimised: it has its own bar, so it isn't suggested here.
+  hereId: string | null;
 };
 
 // Rows for "Go back in" and "For you": a room row with the reason as its line.
@@ -112,7 +114,7 @@ function Suggestion({
 
 // One house, many doors (docs/screens/01-home.png). No ember button on Home: each door page has its own
 // (the bell's small dot is a status, like the tab bar's).
-export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity }: Props) {
+export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId }: Props) {
   const unread = useUnreadActivity(me.id);
   const colors = useColors();
   const [people, setPeople] = useState<number | null>(null);
@@ -140,14 +142,14 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity }: Props
     try {
       const visits = await loadVisits(me.id);
       const doors = [...new Set(visits.map((v) => v.door))].filter((d): d is 'talk' | 'play' | 'learn' => d !== 'support');
-      const open = doors.length > 0 ? await listOpenRoomsAt(doors) : [];
+      const open = (doors.length > 0 ? await listOpenRoomsAt(doors) : []).filter((r) => r.id !== hereId);
       const again = goBackRoom(visits, open);
       setBack(again);
       setPicks(forYou(visits, open, again?.id ?? null));
     } catch {
       // Suggestions are only a nice extra: nothing shows when they can't load.
     }
-  }, [me.id]);
+  }, [me.id, hereId]);
 
   useEffect(() => {
     void load();

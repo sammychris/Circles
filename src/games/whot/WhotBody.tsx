@@ -321,7 +321,7 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
           />
         ) : !playing || !hand ? (
           <Text variant="meta" color="textSoft">
-            {"You're watching this game. You can still talk."}
+            {playing ? 'Getting your cards…' : "You're watching. You're in the next game, and you can talk meanwhile."}
           </Text>
         ) : choosing ? (
           <View style={{ gap: space[2] }}>

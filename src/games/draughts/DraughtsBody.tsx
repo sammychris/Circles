@@ -7,10 +7,12 @@ import { border, gameMode, radius, size, space, teamColors, useColors } from '..
 import type { Person } from '../../voice/useVoiceRoom';
 import { GameStage } from '../mode/GameMode';
 import { DragBoard, SlideIn, Vanish, gridSpot, useGridMove, useTurnCue, useWinCue } from '../mode/motion';
+import { useTurnClock, useTurnSince } from '../mode/useTurnClock';
 import { GameOver } from '../shared/GameOver';
+import { WatchingTeams } from '../shared/WatchingTeams';
 import { scoreLine, setWinnerLine, type SetScore } from '../score';
-import { SIDE_NAME, sideOf, type Side } from '../tableGame';
-import { colOf, draughts, legalMoves, pieceSide, rowOf, type DraughtsGame, type DraughtsMove } from './engine';
+import { SIDE_NAME, sideOf, type JoinMove, type Side } from '../tableGame';
+import { TURN_SECONDS, colOf, draughts, legalMoves, pieceSide, rowOf, type DraughtsGame, type DraughtsMove } from './engine';
 
 type Props = {
   g: DraughtsGame;
@@ -20,7 +22,7 @@ type Props = {
   starter: boolean;
   // Your last move is on its way to the starter's phone.
   pending: boolean;
-  onMove: (move: DraughtsMove, guess: (g: unknown) => { g: unknown } | null) => void;
+  onMove: (move: DraughtsMove | JoinMove, guess?: (g: unknown) => { g: unknown } | null) => void;
   onPlayAgain: () => void;
   onBackToTalking: () => void;
   // The score for this sitting, and a fresh start (new teams, or the score from zero).
@@ -92,6 +94,7 @@ export function DraughtsBody({ g, gameKey, me, people, starter, pending, onMove,
     }
   };
 
+  const turnClock = useTurnClock(useTurnSince(g.turnAt, g.sentAt), TURN_SECONDS);
   const TurnIcon = TEAM_ICON[g.turn];
   const turnText = g.winner
     ? g.winner === 'draw'
@@ -100,22 +103,20 @@ export function DraughtsBody({ g, gameKey, me, people, starter, pending, onMove,
     : myTurn
       ? "Your team's turn"
       : `${SIDE_NAME[g.turn]} is playing`;
-  const instruction = !mySide
-    ? "You're watching this game. You can still talk."
-    : !myTurn
-      ? 'Talk it over with your team while you wait.'
-      : g.chain !== null
-        ? 'Keep jumping: tap where the piece goes next.'
-        : moves.some((m) => Math.abs(rowOf(m.to) - rowOf(m.from)) === 2)
-          ? 'You must take a piece. Tap a piece with a ring, then where it jumps.'
-          : 'Tap a piece with a ring, then where it goes.';
+  const instruction = !myTurn
+    ? 'Talk it over with your team while you wait.'
+    : g.chain !== null
+      ? 'Keep jumping: tap where the piece goes next.'
+      : moves.some((m) => Math.abs(rowOf(m.to) - rowOf(m.from)) === 2)
+        ? 'You must take a piece. Tap a piece with a ring, then where it jumps.'
+        : 'Tap a piece with a ring, then where it goes.';
 
   return (
     <GameStage
       kind="draughts"
       gameKey={gameKey}
       score={score ? scoreLine(score, (k: string) => (k === 'sun' ? 'Sun' : 'Sky')) : null}
-      turn={{ text: turnText, Icon: g.winner ? undefined : TurnIcon, iconColor: teamColors[g.turn].fg, mine: myTurn }}
+      turn={{ text: turnText, clock: g.winner ? undefined : turnClock, Icon: g.winner ? undefined : TurnIcon, iconColor: teamColors[g.turn].fg, mine: myTurn }}
       faces={(id) => ({ team: sideOf(g.teams, id) })}
       won={!!g.winner}
       board={({ size: side }) => {
@@ -225,9 +226,13 @@ export function DraughtsBody({ g, gameKey, me, people, starter, pending, onMove,
             <Text variant="bodyStrong" numberOfLines={2}>
               {g.last}
             </Text>
-            <Text variant="meta" color="textSoft">
-              {instruction}
-            </Text>
+            {mySide ? (
+              <Text variant="meta" color="textSoft">
+                {instruction}
+              </Text>
+            ) : (
+              <WatchingTeams full={g.teams.sun.length + g.teams.sky.length >= draughts.max} onJoin={() => onMove({ type: 'join' })} />
+            )}
           </View>
         )
       }

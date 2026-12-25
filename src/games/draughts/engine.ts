@@ -3,7 +3,7 @@
 // which moves one square in any diagonal direction. Our own code, no outside licence.
 // The team whose turn it is talks it over, then anyone on the team makes the move (play.md).
 
-import { SIDE_NAME, otherSide, sideOf, splitTeams, type Side, type TableGame } from '../tableGame';
+import { SIDE_NAME, leaveTeams, movedOver, otherSide, seatOnSmaller, sideOf, splitTeams, type Side, type TableGame } from '../tableGame';
 
 // Board: 64 characters, row by row from Team Sky's side (row 0) to Team Sun's side (row 7).
 // '.' empty, 'u' Sun man, 'U' Sun king, 'k' Sky man, 'K' Sky king.
@@ -18,11 +18,18 @@ export type DraughtsGame = {
   quiet: number;
   last: string;
   startedBy: string;
+  // When this turn began, on the clock of the phone that runs the game, and that clock when it was sent,
+  // so each phone can count down on its own.
+  turnAt?: number;
+  sentAt?: number;
 };
 
 export type DraughtsMove = { from: number; to: number };
 
 const DRAW_AFTER = 80;
+// A team that takes longer than this has a move played for it, so the game never stalls.
+export const TURN_SECONDS = 90;
+const MAX_PLAYERS = 6;
 
 export const at = (r: number, c: number) => r * 8 + c;
 export const rowOf = (i: number) => Math.floor(i / 8);
@@ -98,11 +105,12 @@ export const draughts: TableGame<DraughtsGame> = {
   name: 'Draughts',
   line: 'Two teams. Talk each move over',
   min: 2,
-  max: 6,
+  max: MAX_PLAYERS,
+  open: true,
   setup(players, startedBy, random) {
-    return { teams: splitTeams(players, random), board: startBoard(), turn: 'sun', chain: null, winner: null, quiet: 0, last: 'Team Sun goes first', startedBy };
+    return { teams: splitTeams(players, random), board: startBoard(), turn: 'sun', chain: null, winner: null, quiet: 0, last: 'Team Sun goes first', startedBy, turnAt: Date.now() };
   },
-  apply(g, raw, by) {
+  apply(g, raw, by, now) {
     if (g.winner) return null;
     if (sideOf(g.teams, by) !== g.turn) return null;
     const m = raw as Partial<DraughtsMove>;
@@ -121,27 +129,41 @@ export const draughts: TableGame<DraughtsGame> = {
     const board = cells.join('');
     // A capture that can carry on continues, unless the man was just crowned.
     if (jumped && !crowned && capturesFrom(board, to).length > 0) {
-      return { ...g, board, chain: to, quiet: 0, last: `${SIDE_NAME[g.turn]} captured. Keep jumping` };
+      return { ...g, board, chain: to, quiet: 0, turnAt: now, last: `${SIDE_NAME[g.turn]} captured. Keep jumping` };
     }
     const next = otherSide(g.turn);
     const quiet = jumped ? 0 : g.quiet + 1;
-    const base = { ...g, board, chain: null, turn: next, quiet };
+    const base = { ...g, board, chain: null, turn: next, quiet, turnAt: now };
     if (count(board, next) === 0 || legalMoves({ board, turn: next, chain: null }).length === 0) {
       return { ...base, winner: g.turn, last: `${SIDE_NAME[g.turn]} won this game` };
     }
     if (quiet >= DRAW_AFTER) return { ...base, winner: 'draw', last: 'A draw: nobody captured for a long time' };
     return { ...base, last: `${SIDE_NAME[g.turn]} ${jumped ? 'captured' : 'moved'}${crowned ? ' and made a king' : ''}` };
   },
-  publicView: (g) => g,
+  publicView: (g) => ({ ...g, sentAt: Date.now() }),
+  tick(g, now) {
+    if (g.winner || now - (g.turnAt ?? now) < TURN_SECONDS * 1000) return null;
+    const team = g.teams[g.turn];
+    const moves = legalMoves(g);
+    if (team.length === 0 || moves.length === 0) return null;
+    const next = draughts.apply(g, moves[Math.floor(Math.random() * moves.length)], team[0], now);
+    return next && !next.winner ? { ...next, last: `Time's up. A move was played for ${SIDE_NAME[g.turn]}` } : next;
+  },
+  shift: (g, ms) => ({ ...g, turnAt: (g.turnAt ?? 0) + ms }),
+  join(g, person) {
+    const teams = g.winner ? null : seatOnSmaller(g.teams, person, MAX_PLAYERS);
+    return teams ? { ...g, teams } : null;
+  },
   winnerKey: (g) => g.winner,
   firstMover: (g, side) => ({ ...g, turn: side, last: `${SIDE_NAME[side]} goes first` }),
   leave(g, person) {
-    const teams = { sun: g.teams.sun.filter((p) => p !== person), sky: g.teams.sky.filter((p) => p !== person) };
-    // A team with nobody left loses, so the game never gets stuck.
-    if (!g.winner && (teams.sun.length === 0 || teams.sky.length === 0)) {
-      const winner: Side = teams.sun.length === 0 ? 'sky' : 'sun';
+    if (!sideOf(g.teams, person)) return g;
+    const { teams, moved, short } = leaveTeams(g.teams, person, !!g.winner);
+    // One person left in the whole game: it's over, so it never gets stuck.
+    if (short) {
+      const winner = otherSide(short);
       return { ...g, teams, winner, last: `${SIDE_NAME[winner]} won: the other team left` };
     }
-    return { ...g, teams };
+    return { ...g, teams, ...(moved ? { last: movedOver(SIDE_NAME[moved]) } : {}) };
   },
 };

@@ -6,6 +6,7 @@ import { addWin, type SetScore } from '../games/score';
 import type { Side } from '../games/tableGame';
 import { gameMode } from '../theme/tokens';
 import type { GameId } from '../games/tableGame';
+import { HEIR_WAIT_MS, SEAT_KEPT_MS, leadOf, pickHeir, playersOf, takesOver } from './handover';
 import {
   TABLE_TOPIC,
   acceptItem,
@@ -30,9 +31,6 @@ export type NewTableItem = TableItem extends infer T ? (T extends TableItem ? Om
 // The person whose item is on the table sends one update per move to everyone, so they get more room.
 const MESSAGES_PER_10S = 20;
 const PRESENTER_MESSAGES_PER_10S = 120;
-// A player who drops out of the room keeps their place in a game this long, in case they come back
-// (activities.md rule 7: a game survives a 30-second reconnect).
-const LEAVE_GRACE_MS = 30_000;
 // Someone arriving asks what's on the table, and asks again in case the presenter didn't know them yet.
 const HELLO_RETRY_MS = [3000, 8000];
 // The presenter answers each person's "what's on the table?" at most this often.
@@ -57,8 +55,13 @@ function putMessage(current: TableItem, st: TableState): TableMessage {
   return { k: 'put', item: itemToWire(current), state: st };
 }
 
+// A moment for the last messages to reach the others before this phone hangs up.
+const ARRIVE_MS = 250;
+const arrive = () => new Promise<void>((done) => setTimeout(done, ARRIVE_MS));
+
 // One thing on the table at a time. The person who put it there keeps it on their phone and tells
-// everyone, including people who arrive later; when they leave the room, it leaves with them.
+// everyone, including people who arrive later; when they leave the room, it leaves with them. A game
+// stays: the next person's phone carries it on (handover.ts).
 export function useTable(
   publishData: Publish,
   onData: Subscribe,
@@ -69,6 +72,10 @@ export function useTable(
   photoUrlStart: string,
   // Bumped after a full reconnect: ask again what's on the table.
   reconnects = 0,
+  // False during a reconnect, when `people` can't be trusted: nobody is taken for gone then.
+  steady = true,
+  // False while the room waits for people: a game's clocks stop.
+  live = true,
 ) {
   const [item, setItemState] = useState<TableItem | null>(null);
   const [state, setStateState] = useState<TableState>({ seq: 0 });
@@ -117,6 +124,19 @@ export function useTable(
     setHiddenIdState(id);
   }, []);
   const answered = useRef(new Map<string, number>());
+  // The whole game as last heard, in case this phone has to carry it on, and how far the other phone's
+  // clock is from ours.
+  const backup = useRef<{ id: string; full: unknown; offset: number } | null>(null);
+  // On the phone running a game: who would carry it on.
+  const heir = useRef<string | undefined>(undefined);
+  // The person who ran the game said who runs it next.
+  const named = useRef<{ id: string; to: string } | null>(null);
+  const backOnlineAt = useRef(0);
+  const steadyRef = useRef(steady);
+  steadyRef.current = steady;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const takeOverRef = useRef<() => boolean>(() => false);
   // Your own move, shown before the starter's phone confirms it. Cleared by the next update.
   const [guess, setGuessState] = useState<({ id: string; seq: number } & MoveGuess) | null>(null);
   const guessRef = useRef<typeof guess>(null);
@@ -158,22 +178,53 @@ export function useTable(
             const engine = GAMES[current.game];
             const secret = engine?.secretFor && fullGame.current ? engine.secretFor(fullGame.current, from.id) : null;
             if (secret !== null && secret !== undefined) void send({ k: 'secret', id: current.id, data: secret }, [from.id]);
+            if (engine && !engine.open && heir.current === from.id && fullGame.current)
+              void send({ k: 'backup', id: current.id, full: fullGame.current, sentAt: now }, [from.id]);
           }
         }
       } else if (msg.k === 'put') {
         const incoming = acceptItem(msg.item, from, door, photoUrlStart, now);
-        if (!incoming || !keepsTable(current, incoming)) return;
+        if (!incoming) return;
+        if (current && current.kind === 'game' && incoming.kind === 'game' && current.id === incoming.id && current.by !== incoming.by) {
+          // The same game, now run by another phone.
+          const at = { me: me.id, here: peopleRef.current, named: named.current?.id === current.id ? named.current.to : null, backOnlineAt: backOnlineAt.current, now };
+          if (!takesOver(current, incoming, at)) {
+            // An old phone that was cut off still thinks it runs the game: tell it where the game is.
+            if (current.by === me.id && (incoming.term ?? 0) < (current.term ?? 0)) void send(putMessage(current, stateRef.current), [from.id]);
+            return;
+          }
+          if (current.by === me.id) {
+            fullGame.current = null;
+            heir.current = undefined;
+            void send({ k: 'handover', id: current.id, to: from.id });
+          }
+          // Settled: if this phone goes too, the one it names as next takes over.
+          named.current = null;
+        } else if (!keepsTable(current, incoming)) return;
         if (current && current.by === me.id && current.id !== incoming.id) setBumped(true);
         // Something new is on the table: an old "the game ended" note no longer applies.
         setEndedBy(null);
         const photoCount = incoming.kind === 'photos' ? incoming.photos.length : 0;
         setItem(incoming);
         const game = incoming.kind === 'game' ? incoming.game : undefined;
-        setState(onLocalClock(cleanState(msg.state, incoming.kind, photoCount, game) ?? { seq: 0 }, now));
+        const first = onLocalClock(cleanState(msg.state, incoming.kind, photoCount, game) ?? { seq: 0 }, now);
+        setState(first);
+        keepCopy(incoming, first, now);
       } else if (msg.k === 'state') {
         if (!current || current.id !== msg.id || current.by !== from.id) return;
         const next = cleanState(msg.state, current.kind, current.kind === 'photos' ? current.photos.length : 0, current.kind === 'game' ? current.game : undefined);
-        if (next && next.seq > stateRef.current.seq) setState(onLocalClock(next, now));
+        if (next && next.seq > stateRef.current.seq) {
+          setState(onLocalClock(next, now));
+          keepCopy(current, next, now);
+        }
+      } else if (msg.k === 'backup') {
+        if (!current || current.kind !== 'game' || current.id !== msg.id || current.by !== from.id || typeof msg.sentAt !== 'number') return;
+        backup.current = { id: msg.id, full: msg.full, offset: now - msg.sentAt };
+      } else if (msg.k === 'handover') {
+        if (!current || current.kind !== 'game' || current.id !== msg.id || current.by !== from.id || typeof msg.to !== 'string') return;
+        named.current = { id: msg.id, to: msg.to };
+        if (msg.to === me.id) takeOverRef.current();
+        else void send({ k: 'hello' }, [msg.to]);
       } else if (msg.k === 'answer') {
         // Only the presenter counts answers, one per person, until the reveal.
         if (!current || current.by !== me.id || current.kind !== 'quiz' || current.id !== msg.id) return;
@@ -234,19 +285,75 @@ export function useTable(
     };
   }, [connected, door, onData, me.id, send, photoUrlStart, reconnects, setItem, setState]);
 
-  // The presenter left the room: their item goes with them.
+  // Games where everyone sees everything: what we see is the whole game.
+  function keepCopy(current: TableItem, st: TableState, now: number) {
+    if (current.kind !== 'game' || !GAMES[current.game]?.open || !st.g) return;
+    const sentAt = (st.g as { sentAt?: unknown }).sentAt;
+    backup.current = { id: current.id, full: st.g, offset: typeof sentAt === 'number' ? now - sentAt : 0 };
+  }
+
+  // This phone carries the game on from here. False when it doesn't have the whole game.
+  takeOverRef.current = () => {
+    const current = itemRef.current;
+    if (!current || current.kind !== 'game' || current.by === me.id) return false;
+    const engine = GAMES[current.game];
+    const copy = backup.current;
+    if (!engine || !copy || copy.id !== current.id) return false;
+    const full = engine.shift ? engine.shift(copy.full, copy.offset) : copy.full;
+    const next = { ...current, by: me.id, byName: me.nickname, term: (current.term ?? 0) + 1 };
+    named.current = null;
+    heir.current = undefined;
+    fullGame.current = full;
+    setGuess(null);
+    setItem(next);
+    setState({ ...stateRef.current, seq: stateRef.current.seq + 1 });
+    void send(putMessage(next, stateRef.current));
+    commitRef.current(current.game, full);
+    return true;
+  };
+
+  // The presenter left the room: their item goes with them, but a game passes to the next phone.
   const peopleKey = people.map((p) => p.id).join(',');
+  const holder = item?.by;
+  const heldId = item?.id;
   useEffect(() => {
     const current = itemRef.current;
-    if (current && people.length > 0 && !people.some((p) => p.id === current.by)) {
+    if (!current || !steady || people.length === 0) return;
+    const here = peopleRef.current;
+    if (current.by === me.id) {
+      // Running a game: someone else should always have what it takes to carry it on.
+      const engine = current.kind === 'game' ? GAMES[current.game] : undefined;
+      if (current.kind === 'game' && engine && fullGame.current) {
+        const next = pickHeir(engine, fullGame.current, here.filter((id) => id !== me.id), heir.current);
+        if (next !== heir.current) commitRef.current(current.game, fullGame.current);
+      }
+      return;
+    }
+    if (here.includes(current.by)) return;
+    const close = () => {
       if (current.kind === 'game' && current.id !== hiddenIdRef.current) setEndedBy({ name: current.byName, game: current.game });
       setGuess(null);
       setItem(null);
       setState({ seq: 0 });
-    }
-    // peopleKey stands in for people.
+    };
+    if (current.kind !== 'game') return close();
+    const wanted = named.current?.id === current.id ? named.current.to : stateRef.current.heir;
+    // Whoever was next has gone too: where everyone has the whole game, anyone can carry it on.
+    const next = wanted && here.includes(wanted) ? wanted : GAMES[current.game]?.open ? leadOf(here) : null;
+    if (next === me.id && takeOverRef.current()) return;
+    const ask = setInterval(() => void send({ k: 'hello' }), HEIR_WAIT_MS / 4);
+    const stop = setTimeout(close, HEIR_WAIT_MS);
+    return () => {
+      clearInterval(ask);
+      clearTimeout(stop);
+    };
+    // peopleKey stands in for people; holder and heldId for the item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peopleKey]);
+  }, [peopleKey, steady, holder, heldId]);
+
+  useEffect(() => {
+    if (reconnects > 0) backOnlineAt.current = Date.now();
+  }, [reconnects]);
 
   // Puts something on the table. Someone else's item can only be replaced by a trained host, who
   // takes it off for everyone first. Returns false when the table was taken in the meantime.
@@ -267,6 +374,8 @@ export function useTable(
       setEndedBy(null);
       setMyAnswer(null);
       setBumped(false);
+      heir.current = undefined;
+      fullGame.current = null;
       setItem(next);
       setState(nextState);
       return send(putMessage(next, nextState));
@@ -326,7 +435,10 @@ export function useTable(
       const winner = engine.winnerKey?.(full) ?? null;
       const prev = stateRef.current.set;
       const set = prev && winner !== null ? addWin(prev, current.id, winner) : prev;
-      const next = { ...stateRef.current, g: engine.publicView(full), ...(set ? { set } : {}), seq: stateRef.current.seq + 1 };
+      // The next phone in line gets the whole game, in case this one goes.
+      heir.current = pickHeir(engine, full, peopleRef.current.filter((id) => id !== me.id), heir.current);
+      if (heir.current && !engine.open) void send({ k: 'backup', id: current.id, full, sentAt: Date.now() }, [heir.current]);
+      const next = { ...stateRef.current, g: engine.publicView(full), ...(set ? { set } : {}), heir: heir.current, seq: stateRef.current.seq + 1 };
       setState(next);
       void send({ k: 'state', id: current.id, state: next });
     },
@@ -344,6 +456,12 @@ export function useTable(
     if ((move as { type?: unknown } | null)?.type === 'leave') {
       if (engine.leave && by !== me.id) commitRef.current(gameId, engine.leave(fullGame.current, by));
       return true;
+    }
+    // Someone who came late, or left the game, takes a seat again.
+    if ((move as { type?: unknown } | null)?.type === 'join') {
+      const seated = engine.join?.(fullGame.current, by) ?? null;
+      if (seated) commitRef.current(gameId, seated);
+      return !!seated;
     }
     const next = engine.apply(fullGame.current, move, by, Date.now());
     if (next) commitRef.current(gameId, next);
@@ -413,13 +531,30 @@ export function useTable(
     void send({ k: 'move', id: current.id, move: { type: 'leave' } }, [current.by]);
     setHiddenId(current.id);
   }, [me.id, send]);
+  // Leaving the room on purpose: your seat isn't kept, and a game this phone runs goes to the next one.
+  const sayGoodbye = useCallback(async () => {
+    const current = itemRef.current;
+    if (!current || current.kind !== 'game') return;
+    const engine = GAMES[current.game];
+    if (current.by !== me.id) {
+      if (!playersOf(stateRef.current.g).includes(me.id)) return;
+      await send({ k: 'move', id: current.id, move: { type: 'leave' } }, [current.by]);
+      await arrive();
+      return;
+    }
+    if (!engine || !fullGame.current || !heir.current) return;
+    const full = engine.leave ? engine.leave(fullGame.current, me.id) : fullGame.current;
+    await send({ k: 'backup', id: current.id, full, sentAt: Date.now() }, [heir.current]);
+    await send({ k: 'handover', id: current.id, to: heir.current });
+    await arrive();
+  }, [me.id, send]);
   // Closes the card on this phone only (a finished game someone else started).
   const hideItem = useCallback(() => {
     if (itemRef.current) setHiddenId(itemRef.current.id);
   }, []);
 
-  // The starter's phone, every second: timers (a chess vote, a Mafia night), and players who left the
-  // room more than 30 seconds ago leave the game.
+  // The phone running the game, every second: timers (a turn, a chess vote, a Mafia night), and players
+  // who left the room and whose seat's time has run out leave the game.
   const gameItem = item && item.kind === 'game' && item.by === me.id ? item : null;
   const gameItemId = gameItem?.id;
   const gameId = gameItem?.kind === 'game' ? gameItem.game : null;
@@ -428,28 +563,34 @@ export function useTable(
     const engine = GAMES[gameId];
     if (!engine) return;
     const goneSince = new Map<string, number>();
-    let seen = new Set(peopleRef.current);
+    let last = Date.now();
+    // The clocks were stopped while the room waited for people: tell everyone once it's live again.
+    let stopped = false;
     const timer = setInterval(() => {
-      if (fullGame.current === null) return;
       const now = Date.now();
+      const passed = now - last;
+      last = now;
+      if (fullGame.current === null || !steadyRef.current) return;
       const here = peopleRef.current;
-      for (const id of here) {
-        seen.add(id);
-        goneSince.delete(id);
-      }
-      for (const id of seen) if (!here.includes(id) && !goneSince.has(id)) goneSince.set(id, now);
+      for (const id of here) goneSince.delete(id);
+      for (const id of playersOf(fullGame.current)) if (!here.includes(id) && !goneSince.has(id)) goneSince.set(id, now);
       let full: unknown = fullGame.current;
       let changed = false;
       for (const [id, since] of goneSince) {
-        if (now - since < LEAVE_GRACE_MS) continue;
+        if (now - since < SEAT_KEPT_MS || !engine.leave) continue;
         goneSince.delete(id);
-        seen = new Set([...seen].filter((p) => p !== id));
-        if (engine.leave) {
-          full = engine.leave(full, id);
-          changed = true;
-        }
+        const without = engine.leave(full, id);
+        if (without !== full) changed = true;
+        full = without;
       }
-      const ticked = engine.tick?.(full, now, here);
+      if (!liveRef.current) {
+        if (engine.shift) full = fullGame.current = engine.shift(full, passed);
+        stopped = true;
+      } else if (stopped) {
+        stopped = false;
+        changed = true;
+      }
+      const ticked = liveRef.current ? engine.tick?.(full, now, here) : null;
       if (ticked) {
         full = ticked;
         changed = true;
@@ -569,6 +710,7 @@ export function useTable(
     startGame,
     sendMove,
     leaveGame,
+    sayGoodbye,
     hideItem,
   };
 }

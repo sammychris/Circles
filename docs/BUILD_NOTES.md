@@ -347,14 +347,14 @@ Then on each phone: open Circles, close it fully (swipe it away), and open it ag
 All four are under Table, then Games, in game rooms, next to Ludo and Find the Impostor.
 
 **How they run:** whoever starts a game holds it on their phone. Everyone else's moves go there, are checked against the game's rules, and the result goes to everyone. Anything hidden (a Whot hand, a Mafia role) is sent only to the person it belongs to. Nothing is kept: no points, streaks or rankings. Whoever started a game can end it ("End game" in the bottom row). Everyone else gets **Leave game**: they stop playing but stay in the room. At the end, the starter gets "Play again" (only when there are still enough people), and everyone gets "Back to talking".
-- **A short drop-out doesn't throw you out.** If your signal drops, your place in the game (your Whot hand, your Mafia role) is kept for 30 seconds while you come back.
+- **A short drop-out doesn't throw you out.** If your signal drops, your place in the game (your Whot hand, your Mafia role) is kept for 2 minutes while you come back (part 23).
 
 **Draughts** (our own code)
 - Two teams, Sun and Sky, on the common 8 × 8 board.
 - Capturing is compulsory and a piece can jump several times in one turn. A piece that reaches the far side becomes a king, which moves one square in any diagonal direction.
 - Your team talks it over, then anyone on it taps a piece (it has a ring) and where it goes. Team Sky sees the board from its own side.
 - Pieces don't rely on colour: Sun's are solid with a sun, Sky's are hollow with a cloud, and kings have a crown.
-- It's a draw after 80 moves without a capture. A team with nobody left loses.
+- It's a draw after 80 moves without a capture. If a team empties, one person moves over from the other (part 23).
 
 **Chess in teams** (rules from chess.js, a free, open-source chess library, BSD licence)
 - Team Sun plays white, Team Sky black. (Changed in part 16: in a set, the teams take turns having the first move, and keep their own look.)
@@ -383,7 +383,7 @@ All four are under Table, then Games, in game rooms, next to Ludo and Find the I
 - **Draughts is 8 × 8.** Many Nigerians play 10 × 10 (international draughts); tell me if you'd like that instead.
 - **Whot's "General market" lets the player go again.** House rules vary; tell me yours.
 - **The starter's phone holds the whole game,** including everyone's Whot hand. Someone with a changed app could peek at the hands of a game they started. For the open test that's fine. Later, the cards can be dealt by the server, the way Find the Impostor's words already are.
-- **Nobody suggests a chess move, or a draughts team never moves?** There's no forced move: these are talking games, and the starter can End game. Tell me if you'd like a turn limit.
+- **Nobody suggests a chess move, or a draughts team never moves?** There's a turn limit now (part 23).
 - **Question for you: board size.** The boards are 280 points wide, as in the design, so each square is 35 points. That is smaller than the 44-point minimum for taps. A full-width board (about 340 on most phones) would give 42-point squares. Shall I widen it?
 - **Not built yet:** Draw and Guess, Ayo, Finish the Line, Story Chain, and On the Same Wave.
 
@@ -423,7 +423,7 @@ Built from `docs/design/pages/game-mode.md`. When a game goes on the table, ever
 - **Sounds:** quiet sounds for your turn, dice, moves, captures, cards, market, Mafia night and day, and a win. They're mixed in with the voices, never pausing or lowering them, and follow the phone's silent switch. Sound on/off is in the ⋯ menu and in Me.
 - **Buzz:** a light buzz when you pick a piece or card, a firmer one on a capture or a "Pick two", and a buzz when it becomes your turn.
 - **Mafia's night** dims the screen around a moon and a countdown ring.
-- **When the starter leaves,** the game ends for everyone with "The game ended because Tolu left." and Back to the room.
+- **When the starter leaves,** the next person's phone carries the game on (part 23).
 - **Stepped out of a game** (Leave game or Stop watching)? The room shows "Back to the game" while it's still going.
 
 **Choices I made (open to change)**
@@ -717,7 +717,7 @@ Sammy's decision: people log in with their **nickname and password**. Email is o
 - **Forgot your password?** (on Log in): type the email you added, get a code, then make a new password.
 - **Me:** **Password** (set or change it), and **Add your email** (for resetting a forgotten password).
 - **People who signed up before this** have no password yet: Me › **Password** sets one. If they already added an email, they can also use Forgot your password.
-- **5 wrong passwords** lock that nickname for 15 minutes. The message never says whether a nickname exists.
+- **5 wrong passwords** from one place lock that place out of the nickname for 15 minutes (part 23). The message never says whether a nickname exists.
 - **How it works:** Supabase only allows passwords on accounts with an email, so an account without one gets a hidden, login-only address (`…@users.circles.invalid`) that never receives mail and is never shown. The room server finds the account from the nickname, so nobody can find out someone's email.
 
 **What you need to do**
@@ -740,6 +740,40 @@ Sammy's decision: people log in with their **nickname and password**. Email is o
 - [ ] Log in with a wrong password: "That nickname and password don't match."
 - [ ] Me › Add your email (get the code). Log out. Log in › Forgot your password? › that email › code › new password. Log out and log in with the new password.
 - [ ] An older test account: Me › Password, set one. Log out and log in with it.
+
+---
+
+## 23. The 11 main fixes from the full test (2026-12-24)
+
+Built and tested on a private copy with made-up people. **Not live yet:** the go-live steps are at the top of `docs/NEXT.md`.
+
+**Games**
+- **A game goes on when anyone leaves, the starter included.** The phone running it always tells the room who is next. That phone takes over with the same board, cards and roles (`src/table/handover.ts`, `useTable.ts`). It works again if that person leaves too. In Whot and Mafia the next phone in line quietly holds the whole game, the same trust the starter's phone already had. In Mafia that is the narrator, someone who's out, or someone watching first, and a player only when there's nobody else.
+- **Seats are kept for 2 minutes** for people who drop out, refresh or close the app. Leaving on purpose gives the seat up at once.
+- **Join the game** in Ludo, Draughts and Chess: late people, and people who left, go on the smaller team. In the other games they're in the next one.
+- **If a team empties,** one person moves over from the other team. The game only ends when one person is left.
+- **Turn limits:** Ludo 60 seconds, Draughts 90, Chess 120 before the first suggestion (then 60, as before). Then a move is played for the team. The last 30 seconds show a countdown, and the clock stops while the room waits for people.
+- **Ludo phones check they agree** when it's quiet, so a lost message can't freeze or split a game.
+
+**Mafia**
+- Everyone sees their role for 10 seconds before the first night.
+- "Nobody today" counts as a vote. If it wins or ties, nobody goes out. People who leave take their votes with them.
+- When you're out, your mic goes off. It is never locked, because no game mutes a real person: tapping it asks "Talk anyway?".
+
+**Rooms, on the web**
+- Refreshing lands you back in the room, mic off. The browser's Back button minimises the room instead of leaving it. Support rooms are the exception to the refresh: they are never written down, so you go back in from the support page.
+
+**Accounts and safety**
+- Wrong passwords count per place they come from, and a phone that has logged in before has its own count. The app sends a random code it keeps on the phone for this; the server stores only a hash.
+- The support page lists only rooms you could go into, the same check as every other list.
+- "Also block" after a report on the support page opens the block question.
+- Birth date: "Is this right?" before it's saved, and "I typed the wrong date" writes to the team.
+
+**Buttons and pop-ups**
+- Cancel (a scheduled room) and End this group ask and work in the browser.
+- Pop-ups never go past the top of the screen, and scroll when they're long.
+
+**Correcting a birth date (for the team):** Supabase › Table editor › `birth_dates`, find the person's row (their id is in `profiles`), change `date_of_birth`, save. Next time they open Circles, rooms open.
 
 ---
 

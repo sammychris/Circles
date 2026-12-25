@@ -3,19 +3,23 @@
 // Roles go only to their owner: Mafia, Doctor, Detective, Townsperson.
 // Night (at most 20 seconds, everyone's mic paused and the reason shown): the Mafia picks someone, the
 // Doctor picks someone to save, the Detective checks someone. Day: everyone talks and votes.
-// "Out" players stay in the room, keep listening and can chat; they just can't vote. A vote never
-// removes or mutes a real person (CLAUDE.md, Never list). Nothing is kept after the game.
+// First everyone gets a few seconds to read their role, then night falls.
+// "Out" players stay in the room, keep listening and can chat; they just can't vote. Their mic goes off
+// so they don't give the game away, but they can switch it back on: a vote never removes or mutes a
+// real person (CLAUDE.md, Never list). Nothing is kept after the game.
 
 import { shuffle, type TableGame } from '../tableGame';
 
 export type Role = 'mafia' | 'doctor' | 'detective' | 'town';
-export type Phase = 'night' | 'day' | 'over';
+export type Phase = 'cards' | 'night' | 'day' | 'over';
 
+export const CARD_SECONDS = 10;
 export const NIGHT_SECONDS = 20;
 export const DAY_SECONDS = 150;
 export const MIN_PLAYERS = 4;
 
 export type MafiaGame = {
+  // Empty once the narrator has left: the game carries on, and everyone reads what happens on screen.
   narrator: string;
   players: string[];
   roles: Record<string, Role>;
@@ -92,18 +96,27 @@ function endNight(g: MafiaGame, now: number): MafiaGame {
 }
 
 function endDay(g: MafiaGame, now: number): MafiaGame {
+  // The most votes wins, and "Nobody today" counts like any other choice.
   const counts: Record<string, number> = {};
-  for (const target of Object.values(g.votes)) if (target !== 'skip') counts[target] = (counts[target] ?? 0) + 1;
+  for (const target of Object.values(g.votes)) counts[target] = (counts[target] ?? 0) + 1;
   const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   const tie = ranked.length > 1 && ranked[0][1] === ranked[1][1];
-  const chosen = ranked.length > 0 && !tie ? ranked[0][0] : null;
+  const top = ranked.length > 0 && !tie ? ranked[0][0] : null;
+  const chosen = top === 'skip' ? null : top;
   const out = chosen ? [...g.out, chosen] : g.out;
   const last = chosen
     ? `The town voted ${name(g, chosen)} out, with ${counts[chosen]} ${counts[chosen] === 1 ? 'vote' : 'votes'}. They can still listen and chat.`
-    : 'No decision today: nobody was voted out.';
+    : top === 'skip'
+      ? 'The town chose nobody today.'
+      : 'No decision today: nobody was voted out.';
   const after = finish({ ...g, out, last }, now);
   return after.phase === 'over' ? after : startNight(after, now, `${last} Night is falling.`);
 }
+
+// Everyone who has something to choose has chosen: no need to wait for the clock.
+const nightDone = (g: MafiaGame) =>
+  alive(g).every((p) => g.roles[p] === 'town' || g.night[g.roles[p] as 'mafia' | 'doctor' | 'detective'] !== null);
+const dayDone = (g: MafiaGame) => Object.keys(g.votes).length >= alive(g).length;
 
 export const mafia: TableGame<MafiaGame> = {
   id: 'mafia',
@@ -124,17 +137,17 @@ export const mafia: TableGame<MafiaGame> = {
       players: shuffle(players, random),
       roles,
       out: [],
-      phase: 'night',
+      phase: 'cards',
       round: 0,
-      endsAt: 0,
+      endsAt: Date.now() + CARD_SECONDS * 1000,
       night: { mafia: null, doctor: null, detective: null },
       checks: [],
       votes: {},
       winner: null,
-      last: '',
+      last: 'Read your role. Night falls in a moment.',
       names,
     };
-    return startNight(g, Date.now(), 'Night falls. Everyone, close your eyes.');
+    return g;
   },
   apply(g, raw, by, now) {
     if (g.phase === 'over' || !g.players.includes(by) || g.out.includes(by)) return null;
@@ -147,15 +160,13 @@ export const mafia: TableGame<MafiaGame> = {
       const night = { ...g.night, [role]: m.target };
       const next = { ...g, night };
       // Everyone with a night job has chosen: morning comes straight away.
-      const jobs = alive(g).filter((p) => g.roles[p] !== 'town').map((p) => g.roles[p]);
-      const done = jobs.every((r) => night[r as 'mafia' | 'doctor' | 'detective'] !== null);
-      return done ? endNight(next, now) : next;
+      return nightDone(next) ? endNight(next, now) : next;
     }
     if (m.type === 'vote' && g.phase === 'day') {
       if (m.target !== 'skip' && (!g.players.includes(m.target) || g.out.includes(m.target) || m.target === by)) return null;
       const votes = { ...g.votes, [by]: m.target };
       const next = { ...g, votes };
-      return Object.keys(votes).length >= alive(g).length ? endDay(next, now) : next;
+      return dayDone(next) ? endDay(next, now) : next;
     }
     return null;
   },
@@ -186,13 +197,30 @@ export const mafia: TableGame<MafiaGame> = {
   },
   tick(g, now) {
     if (g.phase === 'over' || now < g.endsAt) return null;
+    if (g.phase === 'cards') return startNight(g, now, 'Night falls. Everyone, close your eyes.');
     return g.phase === 'night' ? endNight(g, now) : endDay(g, now);
   },
+  shift: (g, ms) => ({ ...g, endsAt: g.endsAt + ms }),
+  // The phone that runs the game knows every role, so it's best with someone who isn't still playing.
+  heirs(g, here) {
+    const living = alive(g);
+    return [...here].sort((a, b) => Number(living.includes(a)) - Number(living.includes(b)) || Number(b === g.narrator) - Number(a === g.narrator));
+  },
   leave(g, person) {
-    if (person === g.narrator) {
-      return { ...g, phase: 'over', winner: null, endsAt: Date.now(), last: 'The narrator left, so the game is over.' };
-    }
+    if (g.phase === 'over') return g;
+    if (person === g.narrator) return { ...g, narrator: '', last: 'The narrator left. The game carries on: read what happens here.' };
     if (!g.players.includes(person) || g.out.includes(person)) return g;
-    return finish({ ...g, out: [...g.out, person], last: `${name(g, person)} left the room.` }, Date.now());
+    const now = Date.now();
+    const role = g.roles[person];
+    // Their votes and night choices go with them, and nobody is left choosing someone who isn't here.
+    const votes = Object.fromEntries(Object.entries(g.votes).filter(([voter, target]) => voter !== person && target !== person));
+    const night = { ...g.night };
+    for (const r of ['mafia', 'doctor', 'detective'] as const) if (night[r] === person) night[r] = null;
+    if (role !== 'town' && !alive(g).some((p) => p !== person && g.roles[p] === role)) night[role] = null;
+    const next = finish({ ...g, out: [...g.out, person], votes, night, last: `${name(g, person)} left the game.` }, now);
+    if (next.phase === 'over') return role === 'mafia' && next.winner === 'town' ? { ...next, last: 'The Mafia left the game. Town wins' } : next;
+    if (next.phase === 'day' && dayDone(next)) return endDay(next, now);
+    if (next.phase === 'night' && nightDone(next)) return endNight(next, now);
+    return next;
   },
 };

@@ -1,5 +1,5 @@
 import { apply, newGame, type LudoState } from '../src/games/ludo/engine';
-import { absentPlayers, preferGame, receiveAction } from '../src/games/ludo/sync';
+import { absentPlayers, agreeWith, preferGame, receiveAction } from '../src/games/ludo/sync';
 
 const g = (id: string): LudoState => newGame(['a', 'b', 'c', 'd'], 'a', () => 0.99, id);
 
@@ -46,5 +46,23 @@ describe('receiving moves', () => {
 describe('people who left the room', () => {
   it('finds team members who are gone', () => {
     expect(absentPlayers(g('x'), ['a', 'c'])).toEqual(['b', 'd']);
+  });
+});
+
+describe('phones that ended up different', () => {
+  const start = g('x');
+  const four = apply(start, { type: 'roll', by: 'a', value: 6, seq: 0 });
+  // Same move number, another roll: one phone missed a message.
+  const other = { ...four, dice: 5 };
+
+  it('take the lead phone\'s game at the same move number, and nobody else\'s', () => {
+    expect(agreeWith(other, four, true)).toBe(four);
+    expect(agreeWith(other, four, false)).toBe(other);
+  });
+
+  it('always take the newer one', () => {
+    expect(agreeWith(start, four, false)).toBe(four);
+    expect(agreeWith(four, start, true)).toBe(four);
+    expect(agreeWith(null, start, true)).toBe(start);
   });
 });

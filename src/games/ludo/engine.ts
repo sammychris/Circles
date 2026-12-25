@@ -5,11 +5,13 @@
 // The whole game is a pure reducer, so every phone applies the same actions in the same order.
 
 import { addWin, type SetScore } from '../score';
+import { leaveTeams, movedOver, seatOnSmaller } from '../tableGame';
 
 export type Team = 'sun' | 'sky';
 export const TEAMS: Team[] = ['sun', 'sky'];
 // One person on each team.
 export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
 export const BASE = -1;
 export const LAST_TRACK = 50;
 export const FINISH = 56;
@@ -29,6 +31,8 @@ export type LudoState = {
   seq: number; // how many actions have been applied; an action must carry the current seq
   startedBy: string;
   last: string; // what just happened, in words
+  // The turn ran out of time and is being played for the team (sync.ts › TURN_SECONDS).
+  auto?: boolean;
   // The score while people keep playing (only for this sitting; src/games/score.ts). Every phone adds a
   // win the same way, in apply, so they all agree.
   set?: SetScore;
@@ -37,7 +41,11 @@ export type LudoState = {
 export type LudoAction =
   | { type: 'roll'; by: string; value: number; seq: number }
   | { type: 'move'; by: string; token: number; seq: number }
-  | { type: 'leave'; by: string; seq: number };
+  | { type: 'leave'; by: string; seq: number }
+  // Someone in the room who isn't playing takes a seat on the smaller team.
+  | { type: 'join'; by: string; seq: number }
+  // The turn took too long: roll (value) or move the first token that can, for the team.
+  | { type: 'auto'; by: string; value: number; seq: number };
 
 export const TEAM_NAME: Record<Team, string> = { sun: 'Team Sun', sky: 'Team Sky' };
 
@@ -105,7 +113,7 @@ function nextTurn(state: LudoState, last: string): LudoState {
 
 // Applies one action. Anything invalid (wrong team, wrong turn, stale seq) leaves the state unchanged,
 // so two people on a team tapping at once can't break the game.
-// Leaving doesn't need (or change) the move number: it must always work, and must not
+// Leaving and joining don't need (or change) the move number: it must always work, and must not
 // shift the numbers of moves sent at the same moment.
 export function apply(state: LudoState, action: LudoAction): LudoState {
   const next = play(state, action);
@@ -120,19 +128,43 @@ function play(state: LudoState, action: LudoAction): LudoState {
 
   if (action.type === 'leave') {
     if (!actorTeam) return state;
-    const teams = { ...state.teams, [actorTeam]: state.teams[actorTeam].filter((id) => id !== action.by) };
-    const emptied = teams[actorTeam].length === 0;
+    const { teams, moved, short } = leaveTeams(state.teams, action.by, !!state.winner);
     return {
       ...state,
       teams,
-      winner: emptied && !state.winner ? other(actorTeam) : state.winner,
-      last: emptied ? `${TEAM_NAME[actorTeam]} has nobody left, so the game ends.` : state.last,
+      winner: short ? other(short) : state.winner,
+      last: short ? `${TEAM_NAME[short]} has nobody left, so the game ends.` : moved ? `${movedOver(TEAM_NAME[moved])}.` : state.last,
     };
   }
 
-  if (action.seq !== state.seq) return state;
+  if (action.type === 'join') {
+    if (state.winner) return state;
+    const teams = seatOnSmaller(state.teams, action.by, MAX_PLAYERS);
+    return teams ? { ...state, teams } : state;
+  }
 
-  if (state.winner || actorTeam !== state.turn) return state;
+  if (action.seq !== state.seq || state.winner) return state;
+
+  if (action.type === 'auto') {
+    // Played with the same rules as anyone's roll or move, by whoever is first on the team.
+    const by = state.teams[state.turn][0];
+    if (!by) return state;
+    const next = play(
+      state,
+      state.dice === null
+        ? { type: 'roll', by, value: action.value, seq: action.seq }
+        : { type: 'move', by, token: movableTokens(state)[0] ?? 0, seq: action.seq },
+    );
+    if (next === state) return state;
+    return next.turn === state.turn && !next.winner ? { ...next, auto: true } : { ...next, auto: undefined, last: next.winner ? next.last : `Time's up. ${next.last}` };
+  }
+
+  if (actorTeam !== state.turn) return state;
+  if (state.auto) {
+    const mine = { ...state, auto: undefined };
+    const next = play(mine, action);
+    return next === mine ? state : next;
+  }
 
   if (action.type === 'roll') {
     if (state.dice !== null) return state;
