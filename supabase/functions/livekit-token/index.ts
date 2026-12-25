@@ -6,12 +6,17 @@
 //   { action: 'support' }                             whether a trained host is in a support room (yes/no only)
 //   { action: 'support_rooms' }                       live support rooms: title, host's nickname and badge, how many (never who)
 //   { action: 'one_on_one_request', hostId }          asks a host for one-on-one, and alerts the host's phone
+//   { action: 'booking', act: 'book' | 'cancel', timeId }  books or cancels a set time with a host, and tells the other
 //   { action: 'delete_account' }                      deletes the person's own account and everything tied to it
 //   { action: 'login', nickname, password, device? }  logs in with a nickname and password (before signing in)
 //   { action: 'signup', nickname, password, device? } makes an account with a nickname and password (before signing in)
 //   { action: 'set_password', password, device? }     sets or changes this account's password
 //   { action: 'create', door, title, topic?, capacity?, private? }  starts a Talk or Play room (Start something)
-//   { action: 'host', roomId, personId, act, reason? }  a trained host lowers a hand, mutes or removes someone
+//   { action: 'host', roomId, personId, act, reason? }  a trained host (support rooms), or whoever started the
+//                                                     room (the other doors), lowers a hand, mutes or removes someone
+//   { action: 'session', roomId, act: 'sync' | 'end' }  a one-on-one: its clock waits while someone is missing
+//   { action: 'end_room', roomId }                    a trained host ends their support room for everyone
+//   { action: 'left', roomId }                        someone left: an empty room's invitations come down
 //   { action: 'hand', roomId, up }                    raises or lowers your hand in a room you're in
 //   { action: 'preview', roomId }                     a room link's title and seat count, before signing up
 //   { action: 'schedule', door, title, ..., startsAt | weekly }  sets a room for later, or a weekly group
@@ -38,6 +43,18 @@ async function passwordSession(email: string, password: string) {
   return data.session ? { access_token: data.session.access_token, refresh_token: data.session.refresh_token } : null;
 }
 
+// This sign-in was made with a code or link sent to the account's email in the last hour (Forgot password).
+// The token was already checked by Supabase (getUser) when this is read.
+function provedByEmail(authHeader: string, now = Date.now()): boolean {
+  try {
+    const part = authHeader.replace(/^Bearer /, '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(part)) as { amr?: { method?: string; timestamp?: number }[] };
+    return (claims.amr ?? []).some((a) => ['otp', 'recovery', 'magiclink'].includes(String(a.method)) && now / 1000 - Number(a.timestamp) < 3600);
+  } catch {
+    return false;
+  }
+}
+
 async function sha256(text: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -61,7 +78,8 @@ type Candidate = {
   mood: Mood | null;
   capacity: number;
   people: string[]; // LiveKit identities (user ids) in the room right now
-  // Started by a person (Start something): found in the Open now list or by link, never filled by matching.
+  // Started by a person (Start something). Anyone rooms are filled like the others while someone is in
+  // them (invite-only ones never reach this list); an empty one is left alone.
   custom?: boolean;
   // Learn together: the language or skill, and the level.
   language?: string | null;
@@ -123,7 +141,7 @@ function pickRoom(
 ): Candidate | null {
   const fits = candidates.filter((room) => {
     if (room.door !== opts.door) return false;
-    if (room.custom) return false;
+    if (room.custom && room.people.every((p) => p === opts.me)) return false;
     if (room.id === opts.excludeRoomId) return false;
     if (opts.removedFrom?.has(room.id)) return false;
     // Learn rooms: the same language (or skill) and the same level.
@@ -421,9 +439,19 @@ Deno.serve(async (req) => {
 
   // Rooms people started: note the ones with people in them, and close the ones left empty too long.
   type Tracked = { id: string; custom?: boolean; created_at?: string; active_at?: string | null; livekit_room_name: string };
+  // emptied_at: since when nobody has been in a room. Its invitations are hidden until someone is back.
+  async function noteEmpty(rows: Tracked[], people: Map<string, string[]>): Promise<void> {
+    const ids = (empty: boolean) => rows.filter((r) => ((people.get(r.livekit_room_name)?.length ?? 0) === 0) === empty).map((r) => r.id);
+    const [gone, back] = [ids(true), ids(false)];
+    await Promise.all([
+      gone.length > 0 ? admin.from('rooms').update({ emptied_at: new Date().toISOString() }).in('id', gone).is('emptied_at', null) : null,
+      back.length > 0 ? admin.from('rooms').update({ emptied_at: null }).in('id', back).not('emptied_at', 'is', null) : null,
+    ]);
+  }
   async function trackCustomRooms(rows: Tracked[], people: Map<string, string[]>): Promise<void> {
     const now = Date.now();
     const here = (r: Tracked) => people.get(r.livekit_room_name)?.length ?? 0;
+    if (!livekitDown) await noteEmpty(rows, people).catch(() => {});
     const active = rows.filter((r) => r.custom && here(r) > 0).map((r) => r.id);
     const ended = livekitDown ? [] : rows.filter((r) => customRoomEnded(r, here(r), now)).map((r) => r.id);
     await Promise.all([
@@ -454,6 +482,30 @@ Deno.serve(async (req) => {
   if (action === 'set_password') {
     const password = String(body.password ?? '');
     if (password.length < 8 || password.length > 72) return json({ error: 'Passwords are 8 to 72 characters' }, 400);
+    // Changing a password needs the one you have now, so a phone left open can't take an account over. Not
+    // after a "Forgot password" code or link in the last hour, or for an account that never had one.
+    if (user.email && !provedByEmail(authHeader)) {
+      const { data: has } = await admin.rpc('has_password', { p_user: user.id });
+      if (has !== false) {
+        const current = String(body.current ?? '');
+        if (!current) return json({ error: 'need_current' }, 403);
+        // Wrong ones are counted like wrong log-ins (login_tries), on their own count.
+        const count = { nickname: `pw:${user.id}`.slice(0, 20), source: `pw:${user.id}` };
+        const { data: lock } = await admin
+          .from('login_tries')
+          .select('source')
+          .eq('nickname', count.nickname)
+          .eq('source', count.source)
+          .gt('locked_until', new Date().toISOString())
+          .maybeSingle();
+        if (lock) return json({ error: 'locked' }, 403);
+        if (current.length > 72 || !(await passwordSession(user.email, current))) {
+          const { data: locked } = await admin.rpc('login_failed', { p_nickname: count.nickname, p_source: count.source });
+          return json({ error: locked === true ? 'locked' : 'wrong_current' }, 403);
+        }
+        await admin.from('login_tries').delete().eq('nickname', count.nickname).eq('source', count.source);
+      }
+    }
     const email = user.email || `${user.id}${LOGIN_ONLY_EMAIL}`;
     const { error } = await admin.auth.admin.updateUserById(user.id, user.email ? { password } : { password, email, email_confirm: true });
     if (error) return json({ error: 'Could not save the password' }, 500);
@@ -495,7 +547,9 @@ Deno.serve(async (req) => {
       // Only rooms this person could go into, the same as the list below and joining.
       if (list.some((p) => hostIds.has(p)) && !list.some((p) => avoid.has(p))) hostInRoom = true;
     });
-    return json({ hostInRoom, iAmHost: hostIds.has(user.id) });
+    // Home's "Listeners are on now": someone to talk to in a room, or for one-on-one. Still only a yes or no.
+    const { data: online } = await supabase.rpc('list_one_on_one_hosts');
+    return json({ hostInRoom, iAmHost: hostIds.has(user.id), listenersOn: hostInRoom || ((online ?? []) as unknown[]).length > 0 });
   }
 
   // Live support rooms for the support page: only rooms with a host in them, and only how many people,
@@ -596,13 +650,17 @@ Deno.serve(async (req) => {
     return json({ status: 'ok' });
   }
 
-  // A trained host looks after a room: lower someone's hand ("Not now" or "Let in"), mute them (they can
-  // unmute themselves), or remove them (they can't come back into this room while it's open).
+  // Looking after a room: lower someone's hand ("Not now" or "Let in"), mute them (they can unmute
+  // themselves), or remove them (they can't come back into this room while it's open). In support rooms
+  // that's a trained host; in the other rooms, whoever started the room. A trained host is a guest there.
   if (action === 'host') {
-    const { data: hostRow } = await admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle();
-    if (!hostRow) return json({ error: 'Only trained hosts can do this' }, 403);
-    const { data: hostRoom } = await admin.from('rooms').select('id, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle();
+    const [{ data: hostRow }, { data: hostRoom }] = await Promise.all([
+      admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle(),
+      admin.from('rooms').select('id, door, custom, created_by, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle(),
+    ]);
     if (!hostRoom) return json({ error: 'Room not found' }, 404);
+    const mayHost = hostRoom.door === 'support' ? !!hostRow : !!hostRoom.custom && hostRoom.created_by === user.id;
+    if (!mayHost) return json({ error: 'Only the person looking after this room can do this' }, 403);
     const personId = String(body.personId ?? '');
     const act = String(body.act ?? '');
     try {
@@ -616,7 +674,8 @@ Deno.serve(async (req) => {
     } catch {
       return json({ error: 'They are not in this room' }, 409);
     }
-    const { data: otherHost } = await admin.from('hosts').select('user_id').eq('user_id', personId).maybeSingle();
+    const { data: otherHost } =
+      hostRoom.door === 'support' ? await admin.from('hosts').select('user_id').eq('user_id', personId).maybeSingle() : { data: null };
     if (otherHost || personId === user.id) return json({ error: 'Not for hosts' }, 403);
     if (act === 'lower') {
       const now = String(Date.now());
@@ -662,6 +721,76 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown host action' }, 400);
   }
 
+  // A one-on-one, for the two people in it only. 'sync' counts who is there: the clock stops while one of
+  // them is missing, and a session whose time is up closes. 'end' closes it for both.
+  if (action === 'session') {
+    const roomId = String(body.roomId ?? '');
+    const { data: mine } = await admin
+      .from('one_on_one_requests')
+      .select('id')
+      .eq('room_id', roomId)
+      .eq('status', 'accepted')
+      .or(`user_id.eq.${user.id},host_id.eq.${user.id}`)
+      .maybeSingle();
+    const { data: sessionRoom } = mine
+      ? await admin.from('rooms').select('id, livekit_room_name').eq('id', roomId).maybeSingle()
+      : { data: null };
+    if (!mine || !sessionRoom) return json({ error: 'This room has ended', status: 'ended' }, 410);
+    if (body.act === 'end') {
+      await admin.from('one_on_one_requests').update({ ended_at: new Date().toISOString() }).eq('id', mine.id).is('ended_at', null);
+    }
+    let here = 0;
+    try {
+      here = (await service.listParticipants(sessionRoom.livekit_room_name as string)).length;
+    } catch {
+      // Nobody is in it (LiveKit forgets empty rooms), or LiveKit can't be reached: the clock waits.
+    }
+    const { data: rows, error } = await admin.rpc('sync_one_on_one', { p_room: roomId, p_here: here });
+    const now = (rows as { seconds_left: number; paused: boolean; danger: boolean; open: boolean }[] | null)?.[0];
+    if (error || !now) return json({ error: 'Could not check the session' }, 500);
+    if (!now.open) {
+      await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
+      await service.deleteRoom(sessionRoom.livekit_room_name as string).catch(() => {});
+    }
+    return json({ status: 'ok', secondsLeft: now.seconds_left, paused: now.paused, danger: now.danger, open: now.open });
+  }
+
+  // "End the room": a trained host closes their support room for everyone, after the goodbye their app
+  // gave people. Only from inside it.
+  if (action === 'end_room') {
+    const [{ data: hostRow }, { data: endRoom }] = await Promise.all([
+      admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle(),
+      admin.from('rooms').select('id, door, kind, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle(),
+    ]);
+    if (!hostRow || !endRoom || endRoom.door !== 'support' || endRoom.kind !== 'hosted') return json({ error: 'Only the host can end this room' }, 403);
+    try {
+      await service.getParticipant(endRoom.livekit_room_name, user.id);
+    } catch {
+      return json({ error: 'You are not in this room' }, 409);
+    }
+    await admin.from('rooms').update({ status: 'closed' }).eq('id', endRoom.id);
+    await service.deleteRoom(endRoom.livekit_room_name).catch(() => {});
+    return json({ status: 'ok' });
+  }
+
+  // Someone left a room people started: once nobody is in it, its invitations stop saying "going on now".
+  if (action === 'left') {
+    const { data: leftRoom } = await admin
+      .from('rooms')
+      .select('id, custom, created_at, active_at, livekit_room_name')
+      .eq('id', String(body.roomId ?? ''))
+      .neq('door', 'support')
+      .maybeSingle();
+    if (leftRoom) {
+      const name = leftRoom.livekit_room_name as string;
+      const people = await peopleOrNone([name]);
+      // The person leaving may still be counted for a moment.
+      people.set(name, (people.get(name) ?? []).filter((p) => p !== user.id));
+      if (!livekitDown) await noteEmpty([leftRoom as Tracked], people);
+    }
+    return json({ status: 'ok' });
+  }
+
   if (
     action !== 'match' &&
     action !== 'join' &&
@@ -669,7 +798,8 @@ Deno.serve(async (req) => {
     action !== 'schedule' &&
     action !== 'go_in' &&
     action !== 'invite' &&
-    action !== 'one_on_one_request'
+    action !== 'one_on_one_request' &&
+    action !== 'booking'
   ) {
     return json({ error: 'Unknown action' }, 400);
   }
@@ -722,6 +852,20 @@ Deno.serve(async (req) => {
     if (gone.length > 0) await admin.from('push_tokens').delete().in('token', gone);
   }
 
+  // Alerts go out after the reply where the server allows it, and one that fails is only a missed nudge.
+  async function inBackground(work: Promise<unknown>): Promise<void> {
+    const quiet = work.catch(() => {});
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (runtime) runtime.waitUntil(quiet);
+    else await quiet;
+  }
+
+  // The app's words for why asking or booking didn't work. 'too_many 240' carries the seconds to wait.
+  function askCode(message: string): string {
+    const many = message.match(/too_many \d+/)?.[0];
+    return many ?? ['not_available', 'already_waiting', 'too_many', 'payment_needed', 'not_yet', 'ended'].find((c) => message.includes(c)) ?? 'other';
+  }
+
   // Ask a host for one-on-one (CIRCLES_INTENT.md › Support). The database checks everything (trusted,
   // online, blocks, one waiting request, the price); this only adds an alert on the host's phone, which
   // never names who asked.
@@ -730,17 +874,25 @@ Deno.serve(async (req) => {
     // Codes go back as the error text only (400): the app's own room errors key off status and 409.
     if (!hostId) return json({ error: 'not_available' }, 400);
     const { data: id, error } = await supabase.rpc('request_one_on_one', { p_host: hostId });
-    if (error) {
-      const code = ['not_available', 'already_waiting', 'too_many', 'payment_needed'].find((c) => error.message.includes(c)) ?? 'other';
-      return json({ error: code }, code === 'other' ? 500 : 400);
-    }
-    const alert = sendAlerts([hostId], 'Someone asked you for a one-on-one. Open Hosting to answer.', { kind: 'one_on_one_request' }).catch(() => {
-      // They still see it in Hosting while the request waits.
-    });
-    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-    if (runtime) runtime.waitUntil(alert);
-    else await alert;
+    if (error) return json({ error: askCode(error.message) }, askCode(error.message) === 'other' ? 500 : 400);
+    // They still see it in Hosting while the request waits.
+    await inBackground(sendAlerts([hostId], 'Someone asked you for a one-on-one. Open Hosting to answer.', { kind: 'one_on_one_request' }));
     return json({ status: 'ok', id });
+  }
+
+  // A set time with a host ("See Miriam again"). The database checks everything; this adds an alert for the
+  // other person. Lock screens can be seen by others, so it never says what the time was for.
+  if (action === 'booking') {
+    const timeId = typeof body.timeId === 'string' && /^[0-9a-f-]{36}$/i.test(body.timeId) ? body.timeId : null;
+    if (!timeId) return json({ error: 'not_available' }, 400);
+    const cancel = body.act === 'cancel';
+    const { data: tell, error } = await supabase.rpc(cancel ? 'cancel_host_time' : 'book_host_time', { p_id: timeId });
+    if (error) return json({ error: askCode(error.message) }, askCode(error.message) === 'other' ? 500 : 400);
+    if (typeof tell === 'string') {
+      const words = cancel ? 'A time you had was cancelled. Open Circles to see.' : 'Someone booked a time with you. Open Hosting to see.';
+      await inBackground(sendAlerts([tell], words, { kind: cancel ? 'booking_cancelled' : 'one_on_one_request' }));
+    }
+    return json({ status: 'ok' });
   }
 
   // Invite people to the room you're in, a scheduled room, or a group you're in. Only people who saved
@@ -779,7 +931,7 @@ Deno.serve(async (req) => {
     // others, so a private room is only "a private room" (notifications.md); groups keep their name.
     const invited = Array.isArray(newlyInvited) ? (newlyInvited as string[]) : [];
     if (invited.length > 0) {
-      const alert = (async () => {
+      const alert = async () => {
         const { data: named } = roomId
           ? await admin.from('rooms').select('title, private').eq('id', roomId).maybeSingle()
           : scheduledId
@@ -787,12 +939,9 @@ Deno.serve(async (req) => {
             : await admin.from('groups').select('title:name').eq('id', groupId).maybeSingle();
         const what = (named as { private?: boolean } | null)?.private ? 'a private room' : ((named?.title as string | undefined) ?? 'a room');
         await sendAlerts(invited, `${nickname} invited you to ${what}`, { kind: 'invitation' });
-      })().catch(() => {
-        // An alert that can't be sent is only a missed nudge: the invitation is still in Groups.
-      });
-      const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-      if (runtime) runtime.waitUntil(alert);
-      else await alert;
+      };
+      // One that can't be sent is only a missed nudge: the invitation is still in People.
+      await inBackground(alert());
     }
     // Never how many went out: that would hint at who saved you, or who left Circles.
     return json({ status: 'ok' });
@@ -890,10 +1039,12 @@ Deno.serve(async (req) => {
   // last for ever; a few hours covers the room it happened in).
   const { data: removalRows } = await admin
     .from('room_removals')
-    .select('room_id, reason')
+    .select('room_id, reason, by_host')
     .eq('user_id', user.id)
     .gte('created_at', new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString());
   const removedFrom = new Set((removalRows ?? []).map((r) => r.room_id as string));
+  // Every support room is a new one, so there the host counts, not the room: nobody comes straight back in.
+  const removedBy = new Map((removalRows ?? []).map((r) => [r.by_host as string, r.reason as string]));
   const removedWhy = new Map((removalRows ?? []).map((r) => [r.room_id as string, r.reason as string]));
 
   type RoomRow = {
@@ -910,11 +1061,15 @@ Deno.serve(async (req) => {
     language?: string | null;
     level?: string | null;
     kind?: string;
+    private?: boolean;
+    created_by?: string | null;
+    live_at?: string | null;
     livekit_room_name: string;
   };
-  const ROOM_FIELDS = 'id, door, mood, topic, language, level, title, capacity, status, custom, kind, created_at, active_at, livekit_room_name';
-  // A one-on-one: when its time is up (only for the two people in it).
-  let sessionEndsAt: string | null = null;
+  const ROOM_FIELDS = 'id, door, mood, topic, language, level, title, capacity, status, custom, private, kind, created_by, live_at, created_at, active_at, livekit_room_name';
+  // A one-on-one: how long is left (only for the two people in it).
+  type Session = { seconds_left: number; paused: boolean; danger: boolean; open: boolean; request_id: string };
+  let session = null as Session | null;
   let room: RoomRow | null = null;
 
   if (action === 'create') {
@@ -1064,17 +1219,20 @@ Deno.serve(async (req) => {
     // time is up. Anything else looks like a room that has ended (CLAUDE.md, Never list).
     if (!data || data.status !== 'open') return json({ error: 'This room has ended', status: 'ended' }, 410);
     if (data.kind === 'one_on_one') {
-      const { data: session } = await admin
+      const { data: mine } = await admin
         .from('one_on_one_requests')
-        .select('ends_at')
+        .select('id')
         .eq('room_id', data.id)
         .eq('status', 'accepted')
         .or(`user_id.eq.${user.id},host_id.eq.${user.id}`)
         .maybeSingle();
-      if (!session?.ends_at || Date.parse(session.ends_at as string) <= Date.now()) {
-        return json({ error: 'This room has ended', status: 'ended' }, 410);
+      if (mine) {
+        const there = (await peopleOrNone([data.livekit_room_name as string])).get(data.livekit_room_name as string) ?? [];
+        const both = there.some((p) => p !== user.id) ? 2 : 1;
+        const { data: rows } = await admin.rpc('sync_one_on_one', { p_room: data.id, p_here: both });
+        session = (rows as Session[] | null)?.[0] ?? null;
       }
-      sessionEndsAt = session.ends_at as string;
+      if (!session?.open) return json({ error: 'This room has ended', status: 'ended' }, 410);
     } else if (data.door === 'support' && !isHost && (data.kind !== 'hosted' || data.private)) {
       return json({ error: 'This room has ended', status: 'ended' }, 410);
     }
@@ -1090,6 +1248,8 @@ Deno.serve(async (req) => {
     const others = people.filter((p: string) => p !== user.id);
     if (others.length >= room.capacity) return json({ error: 'This room is full' }, 409);
     if (others.some((p: string) => avoid.has(p))) return json({ error: 'This room is full' }, 409);
+    const removedHere = room.door === 'support' ? others.find((p: string) => removedBy.has(p)) : undefined;
+    if (removedHere) return json({ error: "You can't rejoin this room", status: 'removed', reason: removedBy.get(removedHere) ?? null }, 403);
     if (room.door === 'support' && room.kind !== 'one_on_one' && !isHost && !others.some((p: string) => hosts.has(p))) {
       return json({ error: 'No host here right now', status: 'no_host' }, 409);
     }
@@ -1122,7 +1282,7 @@ Deno.serve(async (req) => {
       door,
       mood,
       me: user.id,
-      avoid,
+      avoid: door === 'support' ? new Set([...avoid, ...removedBy.keys()]) : avoid,
       hosts,
       excludeRoomId: typeof body.excludeRoomId === 'string' ? body.excludeRoomId : undefined,
       removedFrom,
@@ -1138,16 +1298,21 @@ Deno.serve(async (req) => {
     } else {
       // Reuse an empty room of the same kind before opening a new one.
       const newMood: Mood | null = door === 'talk' ? (mood ?? 'chat') : null;
-      const empty = candidates.find(
+      // Not for support: each time a host opens one it's a new room, with its own start and its own count.
+      const empty = door === 'support' ? undefined : candidates.find(
         (c) =>
           c.people.length === 0 &&
           !c.custom &&
           !removedFrom.has(c.id) &&
           c.id !== body.excludeRoomId &&
           (c.mood ?? (door === 'talk' ? 'chat' : null)) === newMood &&
-          (door !== 'learn' || (c.language === language && c.level === level)) &&
-          (door !== 'support' || isHost),
+          (door !== 'learn' || (c.language === language && c.level === level)),
       );
+      // The support rooms from before, with nobody left in them, are over.
+      if (door === 'support' && !livekitDown) {
+        const over = candidates.filter((c) => c.people.length === 0).map((c) => c.id);
+        if (over.length > 0) await admin.from('rooms').update({ status: 'closed' }).in('id', over);
+      }
       if (empty) {
         room = all.find((r) => r.id === empty.id) ?? null;
       } else {
@@ -1176,15 +1341,20 @@ Deno.serve(async (req) => {
   }
 
   if (!room) return json({ error: 'Could not find a room' }, 500);
-  if (room.custom) await admin.from('rooms').update({ active_at: new Date().toISOString() }).eq('id', room.id);
+  if (room.custom) await admin.from('rooms').update({ active_at: new Date().toISOString(), emptied_at: null }).eq('id', room.id);
 
   // A support room with a host that reaches 3 people counts as a room hosted, once per room and day
   // (support_host_sessions; one-on-one unlocks at 5 for trained listeners).
+  // From then on the room has started: it may finish even when people go (src/rooms/phase.ts).
+  let started = false;
   if (room.door === 'support' && room.kind === 'hosted') {
     const here = (await peopleOrNone([room.livekit_room_name])).get(room.livekit_room_name) ?? [];
     const everyone = [...new Set([...here, user.id])];
     const hostsHere = everyone.filter((p) => hosts.has(p));
+    started = !!room.live_at && everyone.length >= 2;
     if (everyone.length >= 3 && hostsHere.length > 0) {
+      started = true;
+      if (!room.live_at) await admin.from('rooms').update({ live_at: new Date().toISOString() }).eq('id', room.id);
       await admin
         .from('support_host_sessions')
         .upsert(hostsHere.map((h) => ({ host_id: h, room_id: room!.id })), { onConflict: 'host_id,room_id,on_day', ignoreDuplicates: true })
@@ -1195,18 +1365,38 @@ Deno.serve(async (req) => {
   // A host going into a support room: everyone who asked "Notify me when a host is on" gets one alert,
   // then the list is cleared. The words never say "support": lock screens can be seen by others.
   if (isHost && room.door === 'support' && room.kind === 'hosted') {
-    const notify = (async () => {
+    const notify = async () => {
       const { data: waiting } = await admin.from('support_notify').select('user_id');
       const ids = (waiting ?? []).map((w) => w.user_id as string).filter((id) => id !== user.id);
       if (ids.length === 0) return;
       await admin.from('support_notify').delete().in('user_id', ids);
       await sendAlerts(ids, 'A room you asked about is open now.', { kind: 'support_open' });
-    })().catch(() => {
-      // A missed alert: they can still open the page and see.
-    });
-    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-    if (runtime) runtime.waitUntil(notify);
-    else await notify;
+    };
+    await inBackground(notify());
+  }
+
+  // "Tell me when someone's here": people who found nobody get one alert when someone goes into an open room
+  // behind that door. Never about invite-only rooms, never to people blocked either way.
+  if (room.door !== 'support' && !room.private) {
+    const door = room.door;
+    await inBackground(
+      (async () => {
+        const { data: waiting } = await admin
+          .from('people_notify')
+          .select('user_id')
+          .eq('door', door)
+          .gte('created_at', new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString())
+          .limit(50);
+        const ids = (waiting ?? []).map((w) => w.user_id as string);
+        // In a room already: nothing to wait for any more.
+        if (ids.includes(user.id)) await admin.from('people_notify').delete().eq('user_id', user.id).eq('door', door);
+        const tell = ids.filter((id) => id !== user.id && !avoid.has(id));
+        if (tell.length === 0) return;
+        await admin.from('people_notify').delete().eq('door', door).in('user_id', tell);
+        const where = door === 'play' ? 'a game room' : door === 'learn' ? 'a Learn room' : 'a Talk room';
+        await sendAlerts(tell, `Someone is in ${where} now. Come and say hello.`, { kind: 'people_here' });
+      })(),
+    );
   }
 
   // The ticket only lets this person into this one room, for ten minutes. The nickname is the only name in it.
@@ -1216,7 +1406,8 @@ Deno.serve(async (req) => {
     // Short: a ticket is only needed to get in (LiveKit renews it while you stay), so a removed person
     // can't use an old one to come back.
     ttl: '10m',
-    metadata: JSON.stringify({ host: isHost }),
+    // host: a trained host, in support rooms only. starter: whoever started this room, who looks after it.
+    metadata: JSON.stringify({ host: isHost && room.door === 'support', starter: !!room.custom && room.created_by === user.id }),
   });
   token.addGrant({
     room: room.livekit_room_name,
@@ -1247,7 +1438,9 @@ Deno.serve(async (req) => {
       title: room.title ?? roomTitle(room.door, room.mood),
       capacity: room.capacity,
       oneOnOne: room.kind === 'one_on_one',
-      endsAt: sessionEndsAt,
+      endsAt: session ? new Date(Date.now() + session.seconds_left * 1000).toISOString() : null,
+      sessionId: session?.request_id ?? null,
+      started,
     },
     isHost,
   });

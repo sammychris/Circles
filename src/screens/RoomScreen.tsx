@@ -19,6 +19,8 @@ import { RoomCircle } from '../components/RoomCircle';
 import { Sheet } from '../components/Sheet';
 import { RoomRulesSheet } from '../components/RoomRulesSheet';
 import { Text } from '../components/Text';
+import { Notice, type NoticeAction } from '../components/Notice';
+import { LeaveSheet, type LeaveAsk } from '../components/support/LeaveSheets';
 import { Toast } from '../components/Toast';
 import { BASE, MIN_PLAYERS as LUDO_MIN, teamOf } from '../games/ludo/engine';
 import { BackFromGame, GameModeProvider, GameStage, type GameModeEnv } from '../games/mode/GameMode';
@@ -45,7 +47,7 @@ import { ScoreSheet } from '../games/mode/ScoreSheet';
 import { GAMES } from '../games/registry';
 import { AppealSheet, HandsSheet, HostActionsSheet, REMOVAL_REASONS, RemoveSheet } from '../components/host/HostSheets';
 import { utf8Decode, utf8Encode } from '../rooms/chat';
-import { appealRemoval, hostAction, type RemovalReason } from '../rooms/api';
+import { appealRemoval, endSession, endSupportRoom, hostAction, listSupportRooms, syncSession, tellLeft, type RemovalReason } from '../rooms/api';
 import { submitReport } from '../lib/safety';
 import { QuizBody } from '../components/table/QuizBody';
 import { TurnsBody } from '../components/table/TurnsBody';
@@ -57,11 +59,10 @@ import { WatchBody } from '../components/table/WatchBody';
 import { pickAndUploadPhotos } from '../table/photos';
 import { describeItem, findLink } from '../table/model';
 import { useTable } from '../table/useTable';
-import { PHOTO_URL_START, SHOW_TEST_NUMBERS, WEB_URL } from '../config';
+import { PHOTO_URL_START, WEB_URL } from '../config';
 import { roomLink } from '../lib/links';
 import { mySavedIds, savePerson, unsavePerson } from '../lib/people';
 import { listBlocked, type Blocked } from '../lib/safety';
-import { formatJoinTime } from '../lib/seats';
 import type { RoomInfo, RoomRequest } from '../rooms/api';
 import { askFirst } from '../lib/ask';
 import { leadOf } from '../table/handover';
@@ -69,21 +70,14 @@ import type { Person } from '../voice/useVoiceRoom';
 import { MOOD_STYLE } from '../rooms/moods';
 import { levelLabel } from '../rooms/learn';
 import { topicLabel } from '../rooms/start';
-import { clock, roomPhase, secondsLeft } from '../rooms/phase';
+import { canTalk, clock, roomPhase, secondsLeft } from '../rooms/phase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HostCardSheet, RequestSheet } from '../components/support/HostCardSheet';
-import { OneOnOneError, hostCard, hostName, myRequest, requestOneOnOne, type HostCard } from '../support/api';
+import { addSessionTime, askWords, hostCard, hostName, myRequest, requestOneOnOne, type HostCard } from '../support/api';
+import { useSession } from '../support/useSession';
 import { micPermissionGranted, requestMicPermission } from '../voice/foregroundService';
 import { useVoiceRoom, type RoomSummary } from '../voice/useVoiceRoom';
-import { border, gameMode, motion, opacity, radius, size, space, useColors } from '../theme';
-
-const QUALITY_WORDS = {
-  excellent: 'excellent',
-  good: 'good',
-  poor: 'poor',
-  lost: 'lost',
-  unknown: 'still being measured',
-} as const;
+import { border, gameMode, motion, opacity, radius, rules, size, space, useColors } from '../theme';
 
 export type Me = { id: string; nickname: string };
 
@@ -123,6 +117,12 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   const [askOpen, setAskOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // What the person has to know or act on stays on the page until they close it (or it's no longer true).
+  const [notices, setNotices] = useState<{ id: string; text: string; line?: string; actions?: NoticeAction[] }[]>([]);
+  const tell = useCallback((id: string, text: string, line?: string, actions?: NoticeAction[]) => {
+    setNotices((list) => [...list.filter((n) => n.id !== id), { id, text, line, actions }].slice(-3));
+  }, []);
+  const untell = useCallback((id: string) => setNotices((list) => (list.some((n) => n.id === id) ? list.filter((n) => n.id !== id) : list)), []);
   const [profile, setProfile] = useState<SheetPerson | null>(null);
   const [toBlock, setToBlock] = useState<Blocked | null>(null);
   const [afterBlock, setAfterBlock] = useState<Blocked | null>(null);
@@ -153,6 +153,13 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   const freshPhase = status === 'connected' ? roomPhase({ count: people.length, everLive, isSupport, hostPresent, oneOnOne }) : null;
   if (freshPhase) lastPhase.current = freshPhase;
   const phase = status === 'reconnecting' ? lastPhase.current : freshPhase;
+  // Talking, chat and the table are on: the room is live, or a support room finishing without its host.
+  const open = canTalk(phase);
+  // The room had already started when this person came in (a support room, or coming back into one).
+  const startedBefore = !!room?.started;
+  useEffect(() => {
+    if (startedBefore) setEverLive(true);
+  }, [startedBefore]);
   const micLive = connected && people.some((p) => p.isMe && !p.isMuted);
   const handUpNow = connected && people.some((p) => p.isMe && p.handUp);
   // What the person just asked for, shown straight away while the server catches up.
@@ -164,7 +171,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   }, [handWanted, handUpNow]);
   // Games only ever in play rooms, never in support rooms (CLAUDE.md, Never list).
   const isPlay = room?.door === 'play';
-  const ludo = useLudo(room?.id ?? null, me.id, connected && isPlay, people.map((p) => p.id), status === 'connected', phase === 'live');
+  const ludo = useLudo(room?.id ?? null, me.id, connected && isPlay, people.map((p) => p.id), status === 'connected', open);
   const impostor = useImpostor(room?.id ?? null, me.id, connected && isPlay);
   // The Table: one shared thing in the middle of the room (activities.md).
   const tableItem = useTable(
@@ -177,7 +184,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     PHOTO_URL_START,
     voice.reconnects,
     status === 'connected',
-    phase === 'live',
+    open,
   );
   useEffect(() => {
     if (!connected || !room) return;
@@ -250,17 +257,16 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   // --- room rules: 2 people to talk (3 in support rooms); a countdown when a live room drops below ---
   useEffect(() => {
     if (phase === 'live') setEverLive(true);
-    // A one-on-one never closes early: the other person can come back until the time is up.
-    if (phase === 'countdown' && !room?.oneOnOne) {
-      setCountdownFrom((from) => {
-        if (from !== null) return from;
-        setNow(Date.now());
-        return Date.now();
-      });
-    } else setCountdownFrom(null);
     // Mics are paused whenever the room isn't live.
-    if (phase && phase !== 'live' && micLive) void voice.setMic(false);
-  }, [phase, micLive, voice.setMic, room?.oneOnOne]);
+    if (phase && !canTalk(phase) && micLive) void voice.setMic(false);
+  }, [phase, micLive, voice.setMic]);
+  // Counting down to the room closing: one person left, or a support room finishing without its host. A
+  // one-on-one never closes this way: its clock stops, and the other person can come back.
+  const waitingFor = phase === 'finishing' || (phase === 'countdown' && !oneOnOne) ? phase : null;
+  useEffect(() => {
+    setNow(Date.now());
+    setCountdownFrom(waitingFor ? Date.now() : null);
+  }, [waitingFor]);
 
   useEffect(() => {
     if (countdownFrom === null) return;
@@ -269,15 +275,17 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   }, [countdownFrom]);
 
   // Only ever leaves once, however many things ask at the same moment (Leave, the countdown ending).
-  // A one-on-one ends gently when its time is up: a note 2 minutes before, then the room closes for both.
-  const endsAt = room?.endsAt ? Date.parse(room.endsAt) : null;
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
-  const warned = useRef(false);
   // Hands on a game this phone runs, without ever holding you in the room.
   const { sayGoodbye } = tableItem;
+  const { publishData } = voice;
   const goodbye = useCallback(
-    () => Promise.race([sayGoodbye().catch(() => {}), new Promise<void>((done) => setTimeout(done, GOODBYE_MS))]),
-    [sayGoodbye],
+    () =>
+      Promise.race([
+        // "bye" tells the others this person chose to go, so nobody thinks their call dropped.
+        Promise.all([sayGoodbye().catch(() => {}), publishData('presence', utf8Encode(JSON.stringify({ k: 'bye' })))]),
+        new Promise<void>((done) => setTimeout(done, GOODBYE_MS)),
+      ]),
+    [sayGoodbye, publishData],
   );
   const leaveRoom = useCallback(async () => {
     if (left.current) return;
@@ -286,31 +294,44 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     ludo.leaveGame();
     await goodbye();
     const summary = (await voice.leave()) ?? voice.lastSummary;
+    // The server counts who is still there: an empty room's invitations come down, and a one-on-one's
+    // clock stops for whoever steps out.
+    if (summary && summary.room.oneOnOne) void syncSession(summary.room.id).catch(() => {});
+    else if (summary && summary.room.door !== 'support') void tellLeft(summary.room.id).catch(() => {});
     onLeft(summary);
   }, [voice, onLeft, ludo, goodbye]);
+  // Closed for everyone (a host ended it, or a one-on-one is over): on to the page after the room.
   useEffect(() => {
-    if (!endsAt || !connected) return;
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-      setTimeLeft(left);
-      if (left <= 120 && left > 0 && !warned.current) {
-        warned.current = true;
-        setToast('2 minutes left.');
-      }
-      if (left === 0) void leaveRoom();
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [endsAt, connected, leaveRoom]);
+    if (status !== 'closed' || left.current) return;
+    left.current = true;
+    onLeft(voice.lastSummary);
+  }, [status, voice.lastSummary, onLeft]);
+  // A one-on-one's clock, kept by the room server (src/support/useSession.ts).
+  const { session, sync: syncClock } = useSession(
+    oneOnOne && room ? room.id : null,
+    room?.endsAt ?? null,
+    people.length,
+    status === 'connected',
+    () => void leaveRoom(),
+  );
 
-  const countdown = countdownFrom === null ? null : secondsLeft(countdownFrom, now);
+  const countdown =
+    countdownFrom === null ? null : secondsLeft(countdownFrom, now, phase === 'finishing' ? rules.supportFinishSeconds : rules.roomDropWaitSeconds);
   useEffect(() => {
     if (countdown === 0) void leaveRoom();
   }, [countdown, leaveRoom]);
 
   const moveToAnotherRoom = useCallback(async () => {
     if (!room || left.current) return;
+    // Support rooms: only when there is another one to go to, so nobody ends up outside, alone.
+    if (room.door === 'support') {
+      const elsewhere = await listSupportRooms().catch(() => []);
+      if (!elsewhere.some((r) => r.id !== room.id && r.here < r.capacity)) {
+        tell('nowhere', 'No other support room is open right now', "You're still here, and you can stay as long as you like.");
+        return;
+      }
+    }
+    if (left.current) return;
     left.current = true;
     setCountdownFrom(null);
     ludo.leaveGame();
@@ -323,7 +344,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       excludeRoomId: room.id,
       ...(room.door === 'learn' && room.language && room.level ? { language: room.language, level: room.level } : {}),
     });
-  }, [room, voice, onMove, ludo, goodbye]);
+  }, [room, voice, onMove, ludo, goodbye, tell]);
 
   // --- mic ---
   const onAllow = useCallback(async () => {
@@ -380,14 +401,16 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     if (mafiaOut && quietFor.current !== mafiaOut) {
       quietFor.current = mafiaOut;
       if (micLive) void voice.setMic(false);
-      setToast("You're out, so your mic is off. Listen in until the game ends.");
+      tell('mic', "You're out, so your mic is off", 'Listen in until the game ends.');
     } else if (!mafiaOut && quietFor.current) {
       quietFor.current = null;
-      setToast('The game is over. Tap the mic to talk.');
+      tell('mic', 'The game is over', 'Tap the mic to talk.');
     }
-  }, [mafiaOut, micLive, voice.setMic]);
+  }, [mafiaOut, micLive, voice.setMic, tell]);
   const micState: MicState =
-    (phase && phase !== 'live') || mafiaNight
+    status === 'reconnecting'
+      ? 'away'
+      : (phase && !open) || mafiaNight
       ? 'paused'
       : !micAllowed
         ? micDenied
@@ -398,16 +421,17 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           : 'muted';
   const pausedReason = mafiaNight
     ? 'Night: the Mafia is choosing'
-    : isSupport && !hostPresent
-      ? 'Waiting for a host'
-      : isSupport
-        ? phase === 'countdown'
-          ? 'Finding a third person'
-          : 'Support rooms need three people'
-        : 'You can talk once someone joins';
+    : oneOnOne
+      ? "You can talk when you're both here"
+      : isSupport && !hostPresent
+        ? 'Waiting for a host'
+        : isSupport && phase === 'waiting'
+          ? 'You can talk when three people are here'
+          : 'You can talk once someone joins';
   // Paused isn't a dead button: tapping it says why.
   const micPress = () => {
-    if (micState === 'paused') setToast(`Mic paused. ${pausedReason}.`);
+    if (micState === 'away') setToast("Your connection dropped. Your mic is back as soon as you are.");
+    else if (micState === 'paused') setToast(`Mic paused. ${pausedReason}.`);
     else if (mafiaOut && !micLive && talkAnyway !== mafiaOut) {
       askFirst(
         "You're out of this game",
@@ -430,9 +454,16 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     }
     if (!mafiaNight && pausedByNight.current) {
       pausedByNight.current = false;
-      if (!mafiaOut) setToast('Night is over. Tap the mic to talk.');
+      if (!mafiaOut) tell('mic', 'Night is over', 'Tap the mic to talk.');
     }
-  }, [mafiaNight, mafiaOut, micLive, voice.setMic]);
+  }, [mafiaNight, mafiaOut, micLive, voice.setMic, tell]);
+  // Talking already: "You can talk now" has done its job.
+  useEffect(() => {
+    if (micLive) untell('mic');
+  }, [micLive, untell]);
+
+  const micNow = useRef(onMicPress);
+  micNow.current = micLive ? async () => {} : onMicPress;
 
   // --- people: save, block, report ---
   const toggleSave = useCallback(
@@ -529,21 +560,54 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     if (chatOpen) setChatReadAt(lastChatAt);
   }, [chatOpen, lastChatAt]);
   const unread = chatOpen ? 0 : chat.filter((m) => !m.mine && m.at > chatReadAt).length;
-  // Chat follows the same rule as the mics: nothing new until the room is live (two people; three and
-  // a trained host in support rooms).
+  // Chat opens with the mics (two people). In a support room it opens as soon as a trained host is there
+  // with you, so the wait for a third person isn't silent; talking still waits for three.
   const chatPaused =
-    phase === 'live'
+    open || (isSupport && hostPresent && others.length > 0)
       ? null
-      : isSupport && !hostPresent
-        ? 'Chat is paused until a trained host is here.'
+      : oneOnOne
+        ? "Chat opens when you're both here."
         : isSupport
-          ? 'Chat opens when three people are here.'
+          ? 'Chat opens when a trained host is here.'
           : 'Chat opens when someone joins.';
   // Tapping a name in chat opens their profile; closing it goes back to the chat.
   const [profileFromChat, setProfileFromChat] = useState(false);
 
+  // --- who went, and how ---
+  // "bye" (goodbye, above) means they chose to go; without it their phone or network dropped. The two are
+  // told apart so nobody left alone wonders what they said wrong.
+  const byes = useRef(new Set<string>());
+  const [gone, setGone] = useState<{ id: string; nickname: string; isHost: boolean; how: 'left' | 'lost' }[]>([]);
+  const wereHere = useRef(new Map<string, Person>());
+  const { onData } = voice;
+  useEffect(
+    () =>
+      onData('presence', (payload, from) => {
+        try {
+          if ((JSON.parse(utf8Decode(payload)) as { k?: string }).k === 'bye') byes.current.add(from.id);
+        } catch {
+          // Not ours.
+        }
+      }),
+    [onData],
+  );
+  useEffect(() => {
+    if (status !== 'connected') return;
+    const now = new Map(people.filter((p) => !p.isMe).map((p) => [p.id, p]));
+    const went = [...wereHere.current.values()].filter((p) => !now.has(p.id));
+    wereHere.current = now;
+    if (went.length > 0 || gone.some((g) => now.has(g.id)))
+      setGone((list) => [
+        ...list.filter((g) => !now.has(g.id) && !went.some((p) => p.id === g.id)),
+        ...went.map((p) => ({ id: p.id, nickname: p.nickname, isHost: p.isHost, how: byes.current.has(p.id) ? ('left' as const) : ('lost' as const) })),
+      ]);
+    now.forEach((_, id) => byes.current.delete(id));
+  }, [people, status, gone]);
+  const goneLast = gone[gone.length - 1] ?? null;
+  const goneHost = [...gone].reverse().find((g) => g.isHost) ?? null;
+
   // --- what to show ---
-  const { joinMs, firstVoiceMs, quality } = voice.numbers;
+  const { quality } = voice.numbers;
   const mood = room?.mood ? MOOD_STYLE[room.mood] : null;
   const topic = topicLabel(room?.topic) ?? (room?.door === 'learn' ? levelLabel(room.level) : null);
   // During Find the Impostor the header shows the game and the round (docs/screens/12).
@@ -566,7 +630,8 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       body: 'Support rooms always have a trained host, and none is online at the moment. You can get help straight away, or come back a little later.',
     };
   } else if (status === 'full') {
-    message = { title: 'That room just filled up', body: "We'll find you another one." };
+    // Said the same way whether it's full or someone in it is blocked, so nobody learns of a block.
+    message = { title: "You can't get into that room right now", body: 'There may be no seat left. Another room is a tap away.' };
   } else if (status === 'tooMany') {
     message = { title: "You've started a few rooms already", body: 'Try again in a while, or join a room that’s open now.' };
   } else if (status === 'badTitle') {
@@ -580,25 +645,34 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   } else if (status === 'error') {
     message = { title: "We couldn't get you into a room", body: "Check that you're online, then try again." };
   } else if (status === 'dropped') {
-    message = { title: 'You were disconnected', body: 'Your connection dropped. You can join again.' };
+    message = oneOnOne
+      ? { title: 'Your connection dropped', body: 'Your session is still open. Your time is kept while you get back.' }
+      : { title: 'You were disconnected', body: 'Your connection dropped. You can join again.' };
   } else if (phase === 'waiting' && oneOnOne) {
-    message = { title: 'Your one-on-one', body: "It starts when you're both here. Only the two of you can come in." };
+    message = { title: 'Your one-on-one', body: "It starts when you're both here, and so does the time. Only the two of you can come in." };
   } else if (phase === 'countdown' && oneOnOne) {
-    message = { title: 'The other person has left', body: 'Mics are paused. They can come back until the time is up.' };
+    message = goneLast?.how === 'left'
+      ? { title: `${goneLast.nickname} stepped out`, body: "The clock has stopped, and they can come back. If you're finished, you can end the session." }
+      : {
+          title: `${goneLast?.nickname ?? 'The other person'} lost connection`,
+          body: "It's not you: their phone or network dropped. The clock has stopped and their seat is kept. They have a button that brings them straight back.",
+        };
+  } else if (phase === 'finishing') {
+    message = {
+      title: goneHost?.how === 'left' ? `${goneHost.nickname} has left` : `${goneHost?.nickname ?? 'Your host'} lost connection`,
+      body: 'You can go on talking and finish what you were saying.',
+    };
   } else if (phase === 'waiting') {
     message = isSupport
       ? hostPresent
-        ? { title: 'A quiet room is opening', body: 'It starts when three people are here. Mics stay off until then.' }
+        ? { title: 'A quiet room is opening', body: 'Talking starts when three people are here. You can type to the host while you wait.' }
         : { title: 'Waiting for a host', body: 'Support rooms always have a trained host. Mics stay off until one is here.' }
       : // Said once, in the circle ("Waiting for players · 1 of 6"); Invite friends is the thing to do.
         null;
   } else if (phase === 'countdown') {
-    message =
-      isSupport && !hostPresent
-        ? { title: 'Your host has left', body: 'Support rooms need a trained host, so mics are paused for now.' }
-        : isSupport
-          ? { title: 'Finding a third person', body: 'Support rooms need three people, so mics are paused for now.' }
-          : { title: 'Waiting for someone to join', body: 'Everyone else has left, so mics are paused for now.' };
+    message = isSupport
+      ? { title: 'Everyone else has gone', body: 'If they come back in the next two minutes, you can carry on.' }
+      : { title: 'Waiting for someone to join', body: 'Everyone else has left. The room closes at zero unless someone comes in.' };
   }
 
   const game = ludo.game;
@@ -607,7 +681,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   const openProfile = (p: { id: string; nickname: string }) => setProfile({ id: p.id, nickname: p.nickname });
   // A trained host tapping someone gets the host actions; everyone else gets save, block and report.
   const onSeat = (p: Person) => {
-    if (iAmHost && !p.isHost && !p.isMe) setHostPerson(p);
+    if (lookAfter && !p.isHost && !p.isMe) setHostPerson(p);
     // A host in a support room: their card, where you can ask for one-on-one.
     else if (isSupport && p.isHost && !p.isMe && !oneOnOne) {
       void hostCard(p.id)
@@ -617,8 +691,12 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   };
   let table = null;
 
-  // --- trained hosts: hands, mute, remove (room-host-view.md) ---
+  // --- looking after the room: hands, mute, remove (room-host-view.md) ---
+  // A trained host in a support room; in the other rooms, whoever started it. A trained host who joins
+  // someone's Talk room is a guest there like anyone else.
   const iAmHost = people.some((p) => p.isMe && p.isHost);
+  const iStarted = people.some((p) => p.isMe && p.isStarter);
+  const lookAfter = iAmHost || iStarted;
   const hands = others.filter((p) => p.handUp).sort((a, b) => a.handAt - b.handAt);
   const [handsOpen, setHandsOpen] = useState(false);
   const [hostPerson, setHostPerson] = useState<Person | null>(null);
@@ -638,37 +716,95 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           setAskedId(null);
           void AsyncStorage.removeItem('circles.oneOnOne').catch(() => {});
           if (r.status === 'accepted' && r.roomId) onMove({ kind: 'join', roomId: r.roomId, oneOnOneId: askedId });
-          else if (r.status === 'declined' || r.status === 'expired') setToast(`${r.hostNickname} isn't available right now.`);
+          else if (r.status === 'declined' || r.status === 'expired')
+            tell('asked', `${r.hostNickname} isn't available right now`, 'You can ask someone else, or try again later. It has nothing to do with you.');
         })
         .catch(() => {});
     }, 4000);
     return () => clearInterval(timer);
-  }, [askedId, onMove]);
+  }, [askedId, onMove, tell]);
   const [removePerson, setRemovePerson] = useState<Person | null>(null);
   const [removedFor, setRemovedFor] = useState<RemovalReason | null>(null);
   const [appealOpen, setAppealOpen] = useState(false);
 
-  // What the host's actions tell the person, sent only to them, and believed only from a trained host.
+  // A host is closing the room: everyone sees how long is left, and the host's phone closes it at zero.
+  const clockNow = useRef(syncClock);
+  clockNow.current = syncClock;
+  const [ending, setEnding] = useState<{ by: string; at: number; mine: boolean } | null>(null);
+  // What the host's actions tell the person, sent only to them, and believed only from whoever looks
+  // after the room.
   const peopleNow = useRef(people);
   peopleNow.current = people;
   useEffect(() => {
     if (!connected) return;
     return voice.onData('host', (payload, from) => {
-      if (!peopleNow.current.some((p) => p.id === from.id && p.isHost)) return;
-      let msg: { k?: string; reason?: string };
+      if (!peopleNow.current.some((p) => p.id === from.id && (p.isHost || p.isStarter))) return;
+      let msg: { k?: string; reason?: string; seconds?: number };
       try {
-        msg = JSON.parse(utf8Decode(payload)) as { k?: string; reason?: string };
+        msg = JSON.parse(utf8Decode(payload)) as { k?: string; reason?: string; seconds?: number };
       } catch {
         return;
       }
-      if (msg.k === 'letin') setToast('You can talk now. Unmute when you’re ready.');
-      else if (msg.k === 'lowered') setToast('The host lowered your hand. You can raise it again later.');
-      else if (msg.k === 'muted') setToast('The host muted you. You can unmute when it’s your turn.');
+      if (msg.k === 'letin')
+        tell('mic', 'You can talk now', `${from.nickname} is ready for you. Unmute when you are.`, [
+          { label: 'Unmute', primary: true, onPress: () => void micNow.current() },
+        ]);
+      else if (msg.k === 'lowered') tell('hand', `${from.nickname} lowered your hand`, 'You can raise it again later.');
+      else if (msg.k === 'muted') tell('mic', `${from.nickname} muted you`, 'You can unmute when it’s your turn.');
+      else if (msg.k === 'ending' && typeof msg.seconds === 'number' && Number.isFinite(msg.seconds))
+        setEnding({ by: from.nickname, at: Date.now() + Math.min(Math.max(0, msg.seconds), 600) * 1000, mine: false });
+      else if (msg.k === 'staying') setEnding(null);
+      else if (msg.k === 'time') {
+        void clockNow.current();
+        tell('time', `${from.nickname} added 10 minutes`);
+      }
       else if (msg.k === 'removed' && REMOVAL_REASONS.some((r) => r.id === msg.reason)) setRemovedFor(msg.reason as RemovalReason);
       // A host thinks you may be in danger: the help options open straight away.
       else if (msg.k === 'escalate') setHelpOpen(true);
     });
-  }, [connected, voice.onData]);
+  }, [connected, voice.onData, tell]);
+
+  // --- ending a support room or a one-on-one, without cutting anyone off ---
+  const [leaveAsk, setLeaveAsk] = useState<LeaveAsk>(null);
+  const [endBusy, setEndBusy] = useState(false);
+  const askLeave = () => {
+    if (oneOnOne && everLive && connected) setLeaveAsk('session');
+    else if (isSupport && iAmHost && open && others.length > 0) setLeaveAsk('support');
+    else void leaveRoom();
+  };
+  const otherHost = others.find((p) => p.isHost)?.nickname ?? null;
+  const tellRoom = useCallback((msg: { k: string; seconds?: number }) => publishData('host', utf8Encode(JSON.stringify(msg))), [publishData]);
+  const endNow = useCallback(async () => {
+    if (!room) return;
+    setEndBusy(true);
+    try {
+      if (room.oneOnOne) await endSession(room.id);
+      else await endSupportRoom(room.id);
+      // The room closes for everyone, and each phone goes on by itself (status 'closed').
+    } catch {
+      setToast("That didn't work. Check your connection.");
+    } finally {
+      setEndBusy(false);
+      setLeaveAsk(null);
+    }
+  }, [room]);
+  const endingLeft = ending ? Math.max(0, Math.ceil((ending.at - now) / 1000)) : null;
+  useEffect(() => {
+    if (!ending) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ending]);
+  const endedOnce = useRef(false);
+  useEffect(() => {
+    if (endingLeft === null) endedOnce.current = false;
+    else if (endingLeft === 0 && !endedOnce.current) {
+      endedOnce.current = true;
+      // The others go by themselves a moment later, in case the host's phone is gone by then.
+      if (ending?.mine) void endNow();
+      else setTimeout(() => void leaveRoom(), 3000);
+    }
+  }, [endingLeft, ending, endNow, leaveRoom]);
 
   const tellPerson = (p: Person, msg: { k: string; reason?: string }) =>
     voice.publishData('host', utf8Encode(JSON.stringify(msg)), [p.id]);
@@ -706,11 +842,11 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
 
   // --- the table: open it, put something on it, replace your own ---
   function openTable() {
-    if (phase !== 'live') {
+    if (!open) {
       setToast(
         isSupport && !hostPresent
           ? 'The table opens when a trained host is here.'
-          : isSupport
+          : isSupport && !oneOnOne
             ? 'The table opens when three people are here.'
             : 'The table opens when someone joins.',
       );
@@ -849,7 +985,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
   }, [phase, people.length, tableItem.item, ludo.ready, ludo.game, impostor.ready, impostor.round]);
 
   // Games on the table take the whole screen instead (game mode, below).
-  if (!table && connected && phase === 'live' && tableItem.item && tableItem.item.kind !== 'game') {
+  if (!table && connected && open && tableItem.item && tableItem.item.kind !== 'game') {
     const item = tableItem.item;
     table = (
       <View style={{ gap: space[4] }}>
@@ -960,7 +1096,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       tableItem.takeOff();
     }
     // The room stopped being live (it dropped below its minimum): the table hides, so a shared screen stops.
-    if (screenOnTable && phase && phase !== 'live') tableItem.takeOff();
+    if (screenOnTable && phase && !open) tableItem.takeOff();
   }, [meSharing, screenOnTable, phase, voice.setScreenShare, tableItem.takeOff]);
 
   // A game took over the table: your own item comes off. Someone else's item lost the table: tell them.
@@ -1154,6 +1290,70 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       />
     );
   }
+  // --- what stays on screen above the buttons: clocks, goodbyes, and notes to act on ---
+  const addTime = async () => {
+    if (!room) return;
+    try {
+      const added = await addSessionTime(room.id);
+      setToast(added ? '10 minutes added.' : "That's the most time a session can have.");
+      if (added) void tellRoom({ k: 'time' });
+      await syncClock();
+    } catch {
+      setToast("That didn't work. Check your connection.");
+    }
+  };
+  const more: NoticeAction[] = iAmHost ? [{ label: 'Add 10 minutes', onPress: () => void addTime(), primary: true }] : [];
+  const sessionBar =
+    !session || !connected ? null : session.danger ? (
+      session.left <= 120 ? <Notice text="This session stays open" line="Nobody will be cut off. End it only when you're both ready." strong /> : null
+    ) : session.paused ? null : session.left <= 0 ? (
+      <Notice
+        text="The time is up"
+        line={`Take a moment to say goodbye. The session closes in ${clock(Math.max(0, session.left + rules.goodbyeSeconds))}.`}
+        actions={more}
+        strong
+      />
+    ) : session.left <= 120 ? (
+      <Notice
+        text={`${clock(session.left)} left`}
+        line={iAmHost ? 'You can add time, or start saying goodbye.' : 'Your host can add time if you need it.'}
+        actions={more}
+        strong
+      />
+    ) : iAmHost && session.left <= 300 ? (
+      <Notice text={`${clock(session.left)} left`} actions={more} />
+    ) : null;
+  const bars = (
+    <>
+      {sessionBar}
+      {ending && endingLeft !== null ? (
+        <Notice
+          text={ending.mine ? `The room ends in ${clock(endingLeft)}` : `${ending.by} is ending the room in ${clock(endingLeft)}`}
+          line={ending.mine ? 'Everyone can see the time.' : 'You can still talk. Say your goodbyes.'}
+          actions={
+            ending.mine
+              ? [
+                  {
+                    label: 'Keep it open',
+                    onPress: () => {
+                      setEnding(null);
+                      void tellRoom({ k: 'staying' });
+                    },
+                  },
+                  { label: 'End now', onPress: () => void endNow(), loading: endBusy },
+                ]
+              : []
+          }
+          strong
+        />
+      ) : phase === 'finishing' && countdown !== null ? (
+        <Notice text={`The room closes in ${clock(countdown)}`} line="Unless a host is back before then." strong />
+      ) : null}
+      {notices.map((n) => (
+        <Notice key={n.id} text={n.text} line={n.line} actions={n.actions} onClose={() => untell(n.id)} />
+      ))}
+    </>
+  );
   const gameEnv: GameModeEnv = {
     people,
     mic: <MicControl state={micState} pausedReason={pausedReason} onPress={micPress} />,
@@ -1166,6 +1366,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
     note: failNote ? "That move didn't go through. Try again." : null,
     above: (
       <>
+        {bars}
         <Toast message={toast} onDone={clearToast} />
         {voice.audioBlocked ? <Button label="Turn on sound" onPress={() => void voice.unblockAudio()} /> : null}
       </>
@@ -1380,15 +1581,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
               setAskedId(id);
               setToast(`Asked ${hostName(c)}. If they say yes, you'll go straight to your one-on-one.`);
             })
-            .catch((e) =>
-              setToast(
-                e instanceof OneOnOneError && e.code === 'payment_needed'
-                  ? "Paying in the app is coming soon, so paid sessions can't be booked yet."
-                  : e instanceof OneOnOneError && e.code === 'already_waiting'
-                    ? "You're already waiting for an answer."
-                    : `${hostName(c)} isn't available right now.`,
-              ),
-            );
+            .catch((e) => tell('asked', askWords(e, hostName(c))));
         }}
       />
       <RemoveSheet
@@ -1464,6 +1657,22 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           setTimeout(() => openProfile(p), motion.slow);
         }}
       />
+      <LeaveSheet
+        ask={leaveAsk}
+        otherHost={leaveAsk === 'support' ? otherHost : null}
+        busy={endBusy}
+        onClose={() => setLeaveAsk(null)}
+        onStepOut={() => {
+          setLeaveAsk(null);
+          void leaveRoom();
+        }}
+        onEnd={() => void endNow()}
+        onEndSoon={() => {
+          setLeaveAsk(null);
+          setEnding({ by: me.nickname, at: Date.now() + rules.endRoomSeconds * 1000, mine: true });
+          void tellRoom({ k: 'ending', seconds: rules.endRoomSeconds });
+        }}
+      />
       <HelpModal visible={helpOpen} onClose={() => setHelpOpen(false)} inRoom={connected} />
       <Sheet visible={!!afterBlock} onClose={() => setAfterBlock(null)}>
         <Text variant="title">{`You're both still in this room`}</Text>
@@ -1487,7 +1696,8 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
 
   // Minimised and something changed that needs you (removed, the room ended, the connection dropped):
   // open the room again so you see it.
-  const needsYou = (!connected && status !== 'connecting') || phase === 'countdown';
+  const needsYou =
+    (!connected && status !== 'connecting') || phase === 'countdown' || phase === 'finishing' || !!ending || (!!session && !session.paused && !session.danger && session.left <= 120);
   useEffect(() => {
     if (minimised && needsYou) onExpand();
   }, [minimised, needsYou, onExpand]);
@@ -1568,18 +1778,20 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.gutter, paddingBottom: space[5], gap: space[5] }}>
         <View style={{ gap: space[3] }}>
-          {oneOnOne && timeLeft !== null ? (
+          {oneOnOne && session ? (
             <Text variant="bodyStrong" color="textSoft" style={{ fontVariant: ['tabular-nums'] }}>
-              {`${clock(timeLeft)} left`}
+              {session.danger ? 'No time limit tonight' : session.paused ? `${clock(Math.max(0, session.left))} left. The clock has stopped` : `${clock(Math.max(0, session.left))} left`}
             </Text>
           ) : impostorOn && impostor.round ? (
             <Text variant="bodyStrong" color="textSoft">{`Round ${impostor.round.number} of ${ROUNDS_PER_GAME}`}</Text>
-          ) : mood || topic || iAmHost || (isSupport && hostPresent) ? (
+          ) : mood || topic || lookAfter || (isSupport && hostPresent) ? (
             <View style={{ flexDirection: 'row', gap: space[2], flexWrap: 'wrap' }}>
               {mood ? <Chip Icon={mood.Icon} label={mood.label} fg={mood.fg} bg={mood.bg} /> : null}
               {topic ? <Chip Icon={Hash} label={topic} fg={colors.textSoft} bg={colors.raised} /> : null}
               {iAmHost ? (
                 <Chip Icon={Shield} label="You're the host" fg={colors.emberText} bg={colors.emberSoft} />
+              ) : iStarted ? (
+                <Chip Icon={Shield} label="You look after this room" fg={colors.textSoft} bg={colors.raised} />
               ) : isSupport && hostPresent ? (
                 <Chip Icon={Shield} label="Trained host" fg={colors.live} bg={colors.liveSoft} />
               ) : null}
@@ -1597,8 +1809,8 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
                 capacity={room?.capacity}
                 emptyHint={status === 'connecting' ? 'Finding your room' : undefined}
                 centre={
-                  countdown !== null ? (
-                    <CountdownRing seconds={countdown} />
+                  countdown !== null && phase === 'countdown' ? (
+                    <CountdownRing seconds={countdown} caption="until it closes" />
                   ) : phase === 'waiting' && !isSupport ? (
                     <>
                       <Text variant="heading" center>
@@ -1665,20 +1877,11 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
           </View>
         ) : null}
 
-        {connected && phase === 'live' && SHOW_TEST_NUMBERS ? (
-          <View style={{ gap: space[1] }}>
-            <Text variant="meta" color="textMeta" center>
-              {joinMs === null ? 'Joining…' : `You joined in ${formatJoinTime(joinMs)}.`}
-            </Text>
-            <Text variant="meta" color="textMeta" center>
-              {firstVoiceMs === null
-                ? "You haven't heard anyone yet."
-                : `You heard the first voice after ${formatJoinTime(firstVoiceMs)}.`}
-            </Text>
-            <Text variant="meta" color="textMeta" center>
-              {`Your connection is ${QUALITY_WORDS[quality]}.`}
-            </Text>
-          </View>
+        {/* Only when it matters, and only something a person can use. */}
+        {status === 'connected' && open && (quality === 'poor' || quality === 'lost') ? (
+          <Text variant="meta" color="textSoft" center accessibilityLiveRegion="polite">
+            Your connection is weak. Others may miss some of what you say.
+          </Text>
         ) : null}
 
         {isSupport ? (
@@ -1700,13 +1903,14 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
       </ScrollView>
 
       <View style={{ paddingHorizontal: space.gutter, paddingBottom: space[4], gap: space[3] }}>
+        {bars}
         <Toast message={toast} onDone={clearToast} />
         {connected ? (
           <>
-            {phase === 'countdown' && !oneOnOne ? (
+            {phase === 'countdown' && !isSupport ? (
               <Button label="Move me to another room" variant="primary" onPress={() => void moveToAnotherRoom()} />
             ) : null}
-            {iAmHost && hands.length > 0 ? (
+            {lookAfter && hands.length > 0 ? (
               // The whole strip is one button: "2 hands up. See hands" (room-host-view.md › Accessibility).
               <Pressable
                 accessibilityRole="button"
@@ -1728,7 +1932,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
               </Pressable>
             ) : null}
             <View style={{ flexDirection: 'row', gap: space[3] }}>
-              {iAmHost ? (
+              {lookAfter ? (
                   <RowButton Icon={Hand} label="Hands" badge={hands.length} onPress={() => setHandsOpen(true)} />
                 ) : (
                   handButton
@@ -1741,9 +1945,9 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
               />
               {tableAction}
               {phase === 'countdown' ? (
-                <Button label="Leave" variant="quiet" onPress={() => void leaveRoom()} style={{ flex: 1 }} />
+                <Button label="Leave" variant="quiet" onPress={askLeave} style={{ flex: 1 }} />
               ) : (
-                <RowButton Icon={LogOut} label="Leave" danger onPress={() => void leaveRoom()} />
+                <RowButton Icon={LogOut} label="Leave" danger onPress={askLeave} />
               )}
             </View>
             {phase !== 'countdown' ? (
@@ -1769,7 +1973,7 @@ export function RoomScreen({ me, request, onLeft, onMove, minimised, onMinimise,
             ) : status !== 'paused' && status !== 'idle' && status !== 'tooMany' && status !== 'badTitle' ? (
               // A room you started is rejoined, not started again.
               <Button
-                label="Try again"
+                label={status === 'dropped' && oneOnOne ? 'Go back to your session' : status === 'dropped' ? 'Go back in' : 'Try again'}
                 variant="primary"
                 // Dropped out: back into the same room, where your seat in the game is kept.
                 onPress={() =>

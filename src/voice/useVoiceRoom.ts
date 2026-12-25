@@ -25,7 +25,10 @@ export type Person = {
   id: string;
   nickname: string;
   isMe: boolean;
+  // A trained host, in a support room.
   isHost: boolean;
+  // Whoever started this room (Talk, Play and Learn): they look after it.
+  isStarter?: boolean;
   isSpeaking: boolean;
   isMuted: boolean;
   // Sharing their screen right now (it only shows to others once they tap).
@@ -50,6 +53,8 @@ export type RoomStatus =
   | 'removed'
   | 'notYet'
   | 'error'
+  // Closed for everyone: a host ended the room, or a one-on-one is over.
+  | 'closed'
   | 'dropped';
 
 export type JoinNumbers = {
@@ -67,9 +72,9 @@ export type RoomSummary = { room: RoomInfo; minutes: number; seen: SeenPerson[] 
 export type DataSender = { id: string; nickname: string };
 export type DataListener = (payload: Uint8Array, from: DataSender) => void;
 
-function hostFlag(p: Participant): boolean {
+function flag(p: Participant, name: 'host' | 'starter'): boolean {
   try {
-    return !!(p.metadata && JSON.parse(p.metadata).host);
+    return !!(p.metadata && JSON.parse(p.metadata)[name]);
   } catch {
     return false;
   }
@@ -88,7 +93,8 @@ function toPerson(p: Participant, isMe: boolean): Person {
     id: p.identity,
     nickname: p.name || 'Someone',
     isMe,
-    isHost: hostFlag(p),
+    isHost: flag(p, 'host'),
+    isStarter: flag(p, 'starter'),
     isSpeaking: p.isSpeaking,
     isMuted: !p.isMicrophoneEnabled,
     sharingScreen: p.isScreenShareEnabled,
@@ -175,7 +181,8 @@ export function useVoiceRoom() {
     const current = roomRef.current;
     roomRef.current = null;
     const summary: RoomSummary | null =
-      current && room
+      // Cancelled while still connecting: they were never in the room, so there's nothing to thank for.
+      current && room && connectedAt.current > 0
         ? {
             room,
             minutes: Math.max(1, Math.round((Date.now() - connectedAt.current) / 60000)),
@@ -183,6 +190,7 @@ export function useVoiceRoom() {
           }
         : null;
     if (summary) setLastSummary(summary);
+    connectedAt.current = 0;
     setStatus(finalStatus);
     setPeople([]);
     setMessages([]);
@@ -212,6 +220,7 @@ export function useVoiceRoom() {
       chatSentAt.current = [];
       chatHeardAt.current = new Map();
       setStatus('connecting');
+      connectedAt.current = 0;
       setRoom(null);
       try {
         const ticket = await getTicket(request);
@@ -282,7 +291,10 @@ export function useVoiceRoom() {
           })
           .on(RoomEvent.Disconnected, (reason) => {
             // A trained host removed this person: say so, instead of "you were disconnected".
-            if (roomRef.current === lkRoom) void leaveRef.current(reason === DisconnectReason.PARTICIPANT_REMOVED ? 'removed' : 'dropped');
+            if (roomRef.current === lkRoom) 
+              void leaveRef.current(
+                reason === DisconnectReason.PARTICIPANT_REMOVED ? 'removed' : reason === DisconnectReason.ROOM_DELETED ? 'closed' : 'dropped',
+              );
           })
           .on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBlocked(!lkRoom.canPlaybackAudio))
           .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {

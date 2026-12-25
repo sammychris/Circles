@@ -20,6 +20,10 @@ export type RoomInfo = {
   // A private one-on-one with a host (support), and when its time is up.
   oneOnOne?: boolean;
   endsAt?: string | null;
+  // The one-on-one itself, for "How was it?" afterwards.
+  sessionId?: string | null;
+  // A support room that already had its host and three people when you came in: it's on.
+  started?: boolean;
 };
 
 export type RoomTicket = { token: string; url: string; roomName: string; room: RoomInfo; isHost: boolean };
@@ -72,7 +76,7 @@ export class TooManyRoomsError extends Error {
 
 export class BadTitleError extends Error {
   constructor() {
-    super('That title canâ€™t be used');
+    super('That title can’t be used');
   }
 }
 
@@ -163,7 +167,7 @@ export async function getTicket(request: RoomRequest): Promise<RoomTicket> {
   return data as RoomTicket;
 }
 
-// Start something â€º Later or Every week: sets a room for a time, or a weekly group.
+// Start something › Later or Every week: sets a room for a time, or a weekly group.
 export type ScheduleRequest = {
   door: 'talk' | 'play' | 'learn';
   title: string;
@@ -214,9 +218,30 @@ export async function setHandUp(roomId: string, up: boolean): Promise<void> {
 
 export type RemovalReason = 'unkind' | 'sexual' | 'spam' | 'off_topic' | 'other';
 
-// Trained hosts only (the room server checks): lower a hand, mute someone, or remove them from the room.
+// Whoever looks after the room (a trained host in support rooms, whoever started it in the others; the room
+// server checks): lower a hand, mute someone, or remove them from the room.
 export async function hostAction(roomId: string, personId: string, act: 'lower' | 'mute' | 'remove' | 'escalate', reason?: RemovalReason): Promise<void> {
   await call<{ status: string }>({ action: 'host', roomId, personId, act, reason });
+}
+
+// A one-on-one's clock (the room server keeps it): how long is left, whether it's waiting because someone
+// is missing, and whether it stays open because someone may be in danger.
+export type SessionClock = { secondsLeft: number; paused: boolean; danger: boolean; open: boolean };
+export async function syncSession(roomId: string): Promise<SessionClock> {
+  return call<SessionClock>({ action: 'session', roomId, act: 'sync' });
+}
+export async function endSession(roomId: string): Promise<void> {
+  await call<SessionClock>({ action: 'session', roomId, act: 'end' });
+}
+
+// A trained host ends their support room for everyone.
+export async function endSupportRoom(roomId: string): Promise<void> {
+  await call<{ status: string }>({ action: 'end_room', roomId });
+}
+
+// You left: if nobody else is there, the room's invitations stop saying it's going on.
+export async function tellLeft(roomId: string): Promise<void> {
+  await call<{ status: string }>({ action: 'left', roomId });
 }
 
 // "This wasn't fair": one short note about a removal, for the Circles team.
@@ -226,8 +251,10 @@ export async function appealRemoval(roomId: string, text: string): Promise<void>
 }
 
 // Whether a trained host is in a support room right now. Never who.
-export async function supportStatus(): Promise<{ hostInRoom: boolean; iAmHost: boolean }> {
-  return call<{ hostInRoom: boolean; iAmHost: boolean }>({ action: 'support' });
+// listenersOn: that, or someone is online for one-on-one.
+export type SupportStatus = { hostInRoom: boolean; iAmHost: boolean; listenersOn?: boolean };
+export async function supportStatus(): Promise<SupportStatus> {
+  return call<SupportStatus>({ action: 'support' });
 }
 
 // Live support rooms: title, the host's nickname and badge, and how many are in (never who).
