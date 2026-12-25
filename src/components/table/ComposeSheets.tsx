@@ -32,6 +32,7 @@ function Pill({ label, selected, onPress }: { label: string; selected: boolean; 
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
+      aria-checked={selected}
       accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => ({

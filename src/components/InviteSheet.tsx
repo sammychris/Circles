@@ -105,6 +105,7 @@ export function InviteSheet({ visible, target, title, onClose, onSent, onShareLi
                 key={p.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: on }}
+                aria-checked={on}
                 accessibilityLabel={p.nickname}
                 onPress={() => setChosen(on ? chosen.filter((x) => x !== p.id) : [...chosen, p.id])}
                 style={({ pressed }) => ({

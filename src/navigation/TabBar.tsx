@@ -74,6 +74,7 @@ export function TabBar({
             key={t.id}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            aria-selected={on}
             accessibilityLabel={`${t.label}, ${i + 1} of ${TABS.length}${t.id === 'groups' && groupsDot ? ', something new' : ''}`}
             onPress={() => (on ? onReselect(t.id) : onSelect(t.id))}
             style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space[1], minHeight: size.bottomNav }}

@@ -137,6 +137,8 @@ export function useTable(
     setHiddenIdState(id);
   }, []);
   const answered = useRef(new Map<string, number>());
+  const lastBy = useRef<{ id: string; at: number } | null>(null);
+  const askedAt = useRef(0);
   // The whole game as last heard, in case this phone has to carry it on, and how far the other phone's
   // clock is from ours.
   const backup = useRef<{ id: string; full: unknown; offset: number } | null>(null);
@@ -174,7 +176,11 @@ export function useTable(
     const stop = onData(TABLE_TOPIC, (payload, from) => {
       const now = Date.now();
       const times = (heard.current.get(from.id) ?? []).filter((t) => now - t < 10_000);
-      if (times.length >= (itemRef.current?.by === from.id ? PRESENTER_MESSAGES_PER_10S : MESSAGES_PER_10S)) return;
+      // Whoever ran the last thing on the table was allowed to say a lot, so what they put on next still
+      // gets through in the seconds after it.
+      if (itemRef.current) lastBy.current = { id: itemRef.current.by, at: now };
+      const presenter = lastBy.current?.id === from.id && now - lastBy.current.at < 10_000;
+      if (times.length >= (presenter ? PRESENTER_MESSAGES_PER_10S : MESSAGES_PER_10S)) return;
       heard.current.set(from.id, [...times, now]);
       let msg: TableMessage;
       try {
@@ -239,6 +245,11 @@ export function useTable(
         setState(first);
         keepCopy(incoming, first, now);
       } else if (msg.k === 'state') {
+        // Something this phone never heard was put on: ask for it, rather than sit at an empty table.
+        if ((!current || finished(current, stateRef.current)) && current?.id !== msg.id && msg.id !== hiddenIdRef.current && now - askedAt.current > 2000) {
+          askedAt.current = now;
+          void send({ k: 'hello' }, [from.id]);
+        }
         if (!current || current.id !== msg.id || current.by !== from.id) return;
         const next = cleanState(msg.state, current.kind, current.kind === 'photos' ? current.photos.length : 0, current.kind === 'game' ? current.game : undefined);
         if (next && next.seq > stateRef.current.seq) {

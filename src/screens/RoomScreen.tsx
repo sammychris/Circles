@@ -84,6 +84,7 @@ export type Me = { id: string; nickname: string };
 
 // The longest that leaving a room waits to hand a game on.
 const GOODBYE_MS = 800;
+const SENT_MS = 200;
 
 // The web "keep this tab open" note has been shown in this visit.
 let tabNoteShown = false;
@@ -297,7 +298,10 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     () =>
       Promise.race([
         // "bye" tells the others this person chose to go, so nobody thinks their call dropped.
-        Promise.all([sayGoodbye().catch(() => {}), publishData('presence', utf8Encode(JSON.stringify({ k: 'bye' })))]),
+        Promise.all([sayGoodbye().catch(() => {}), publishData('presence', utf8Encode(JSON.stringify({ k: 'bye' })))]).then(
+          // A moment for it to go out before the line closes.
+          () => new Promise<void>((done) => setTimeout(done, SENT_MS)),
+        ),
         new Promise<void>((done) => setTimeout(done, GOODBYE_MS)),
       ]),
     [sayGoodbye, publishData],
@@ -475,6 +479,11 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
       if (!mafiaOut) tell('mic', 'Night is over', 'Tap the mic to talk.');
     }
   }, [mafiaNight, mafiaOut, micLive, voice.setMic, tell]);
+  // The time is up after all: the note about more time is out of date.
+  const timeUp = !!session && !session.danger && session.left <= 0;
+  useEffect(() => {
+    if (timeUp) untell('time');
+  }, [timeUp, untell]);
   // Talking already: "You can talk now" has done its job.
   useEffect(() => {
     if (micLive) untell('mic');
@@ -630,6 +639,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
           else if (msg.k === 'gameover' && typeof msg.game === 'string') setToast(`${from.nickname} ended the game.`);
           else if (msg.k === 'choosing') {
             wantedGame.current = undefined;
+            if (typeof msg.game === 'string') setToast(`${from.nickname} is starting ${msg.game.slice(0, 40)}.`);
             setScoreAsk((mine) => (mine && me.id < from.id ? mine : null));
           }
         } catch {
@@ -719,7 +729,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
   } else if (phase === 'waiting') {
     message = isSupport
       ? hostPresent
-        ? { title: 'A quiet room is opening', body: 'Talking starts when three people are here. You can type to the host while you wait.' }
+        ? { title: 'A quiet room is opening', body: 'Talking starts when three people are here. ' + (people.some((p) => p.isMe && p.isHost) ? 'You can type to people as they come in.' : 'You can type to the host while you wait.') }
         : { title: 'Waiting for a host', body: 'Support rooms always have a trained host. Mics stay off until one is here.' }
       : // Said once, in the circle ("Waiting for players · 1 of 6"); Invite friends is the thing to do.
         null;
@@ -1091,7 +1101,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
     }
     const timer = setTimeout(() => {
       wantedGame.current = undefined;
-      void publishData('presence', utf8Encode(JSON.stringify({ k: 'choosing' })));
+      void publishData('presence', utf8Encode(JSON.stringify({ k: 'choosing', game: GAME_TITLE[game] })));
       onTablePick(game);
     }, 3500);
     return () => clearTimeout(timer);
@@ -1964,7 +1974,7 @@ export function RoomScreen({ me, request, onLeft, onDanger, onMove, minimised, o
         <View style={{ gap: space[3] }}>
           {oneOnOne && session ? (
             <Text variant="bodyStrong" color="textSoft" style={{ fontVariant: ['tabular-nums'] }}>
-              {session.danger ? 'No time limit tonight' : session.paused ? `${clock(Math.max(0, session.left))} left. The clock has stopped` : `${clock(Math.max(0, session.left))} left`}
+              {session.danger ? 'No time limit tonight' : phase === 'waiting' ? `${Math.max(1, Math.round(session.left / 60))} minutes. The clock starts when you're both here` : session.paused ? `${clock(Math.max(0, session.left))} left. The clock has stopped` : `${clock(Math.max(0, session.left))} left`}
             </Text>
           ) : impostorOn && impostor.round ? (
             <Text variant="bodyStrong" color="textSoft">{`Round ${impostor.round.number} of ${ROUNDS_PER_GAME}`}</Text>

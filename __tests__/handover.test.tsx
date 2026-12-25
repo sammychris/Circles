@@ -286,6 +286,17 @@ describe('when the person running a game goes', () => {
   });
 });
 
+describe('the next game', () => {
+  it('reaches everyone, however fast the last one was played', async () => {
+    const r = await roomOf('a', 'b', 'c');
+    await r.do('a', (t) => t.startGame('draughts'));
+    for (let i = 0; i < 30; i++) await playOne(r);
+    await r.do('a', (t) => t.takeOff());
+    await r.do('a', (t) => t.startGame('whot'));
+    for (const id of ['b', 'c']) expect(r.t(id).item).toMatchObject({ kind: 'game', game: 'whot' });
+  });
+});
+
 describe('a turn limit', () => {
   it('stops while the room waits for people', async () => {
     const r = await roomOf('a', 'b');

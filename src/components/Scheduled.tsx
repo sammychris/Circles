@@ -82,6 +82,7 @@ export function ScheduledRow({
           accessibilityRole="switch"
           accessibilityLabel={automatic ? 'Reminder on. It comes with your group.' : 'Remind me'}
           accessibilityState={{ checked: on, disabled: disabled || automatic }}
+          aria-checked={on}
           disabled={disabled || automatic}
           onPress={onToggle}
           style={({ pressed }) => ({

@@ -14,10 +14,11 @@ import { OpenSessionCard, useOpenSession } from '../../components/support/OpenSe
 import { Toast } from '../../components/Toast';
 import { TopIcon } from '../../components/TopIcon';
 import { useUnreadActivity } from '../../lib/activity';
+import { RoomNeedsHost } from '../../components/support/RoomNeedsHost';
 import { peopleInRooms, timeWord } from '../../lib/timeOfDay';
 import { forYou, goBackRoom, loadVisits } from '../../lib/roomHistory';
 import { useScreenEdges, useTabScroll } from '../../navigation/TabBar';
-import { listOpenRoomsAt, roomStats, supportStatus, type ListedRoom, type RoomRequest } from '../../rooms/api';
+import { listOpenRoomsAt, roomStats, supportStatus, type ListedRoom, type RoomRequest, type SupportStatus } from '../../rooms/api';
 import { tonight } from '../../rooms/schedule';
 import { useSchedule } from '../../rooms/useSchedule';
 import { doorColors, opacity, radius, size, space, useColors } from '../../theme';
@@ -132,7 +133,8 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
   const [helpOpen, setHelpOpen] = useState(false);
   const { session } = useOpenSession();
   // Never who, and never where: only that someone who listens is here now.
-  const [listeners, setListeners] = useState(false);
+  const [support, setSupport] = useState<SupportStatus | null>(null);
+  const listeners = !!support?.listenersOn;
   // Yours up to two days ahead (so tomorrow's meeting is never a surprise), and what's on tonight.
   const all = schedule.rooms ?? [];
   const tonightIds = new Set(tonight(all).map((r) => r.id));
@@ -150,8 +152,8 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
       setPeople(null);
     }
     void supportStatus()
-      .then((s) => setListeners(!!s.listenersOn))
-      .catch(() => setListeners(false));
+      .then(setSupport)
+      .catch(() => setSupport(null));
     try {
       const visits = await loadVisits(me.id);
       const doors = [...new Set(visits.map((v) => v.door))].filter((d): d is 'talk' | 'play' | 'learn' => d !== 'support');
@@ -203,13 +205,14 @@ export function HomeScreen({ me, onOpen, onEnter, onExplore, onActivity, hereId 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
               <View style={{ width: space[2], height: space[2], borderRadius: radius.pill, backgroundColor: colors.live }} />
               <Text variant="meta" color="textSoft">
-                {peopleInRooms(people)}
+                {peopleInRooms(people, listeners)}
               </Text>
             </View>
           ) : null}
         </View>
 
         <OpenSessionCard session={session} onEnter={onEnter} quiet />
+        <RoomNeedsHost status={support} onEnter={onEnter} />
 
         <View style={{ gap: space[3] }}>
           {/* The support line: always first under the question, never moved, hidden or shrunk. */}

@@ -254,7 +254,8 @@ export async function appealRemoval(roomId: string, text: string): Promise<void>
 
 // Whether a trained host is in a support room right now. Never who.
 // listenersOn: that, or someone is online for one-on-one.
-export type SupportStatus = { hostInRoom: boolean; iAmHost: boolean; listenersOn?: boolean };
+// needsHost, for trained hosts only: a support room with people in it and no host.
+export type SupportStatus = { hostInRoom: boolean; iAmHost: boolean; listenersOn?: boolean; needsHost?: { roomId: string; here: number } | null };
 export async function supportStatus(): Promise<SupportStatus> {
   return call<SupportStatus>({ action: 'support' });
 }

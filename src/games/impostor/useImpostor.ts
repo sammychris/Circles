@@ -68,6 +68,8 @@ export function useImpostor(roomId: string | null, me: string, enabled: boolean,
         });
       } else if (msg.kind === 'saved' && Array.isArray(msg.saved)) {
         setRound((r) => (r && r.roundId === msg.roundId ? saveTime(r, msg.saved) : r));
+        // The next turn shows straight away, not at the next tick.
+        setNow(Date.now());
       } else if (msg.kind === 'end') {
         retired.current.add(msg.gameId);
         setRound((r) => (r && r.gameId === msg.gameId ? null : r));

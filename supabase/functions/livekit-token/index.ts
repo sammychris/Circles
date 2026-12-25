@@ -551,7 +551,7 @@ Deno.serve(async (req) => {
     const [{ data: hostRows }, { data: rooms }, avoid] = await Promise.all([
       admin.from('hosts').select('user_id'),
       // Group support rooms only: a host busy in a one-on-one isn't a room anyone can come into.
-      admin.from('rooms').select('livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      admin.from('rooms').select('id, livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
       avoidList(),
     ]);
     const hostIds = new Set((hostRows ?? []).map((h) => h.user_id as string));
@@ -563,9 +563,19 @@ Deno.serve(async (req) => {
       // Only rooms this person could go into, the same as the list below and joining.
       if (list.some((p) => hostIds.has(p)) && !list.some((p) => avoid.has(p))) hostInRoom = true;
     });
+    // For hosts: people left in a room without one, so the host who dropped (or another) can go back in.
+    let needsHost: { roomId: string; here: number } | null = null;
+    if (hostIds.has(user.id)) {
+      for (const r of rooms ?? []) {
+        const list = people.get(r.livekit_room_name as string) ?? [];
+        if (list.length > 0 && !list.some((p) => hostIds.has(p) || avoid.has(p)) && list.length > (needsHost?.here ?? 0)) {
+          needsHost = { roomId: r.id as string, here: list.length };
+        }
+      }
+    }
     // Home's "Listeners are on now": someone to talk to in a room, or for one-on-one. Still only a yes or no.
     const { data: online } = await supabase.rpc('list_one_on_one_hosts');
-    return json({ hostInRoom, iAmHost: hostIds.has(user.id), listenersOn: hostInRoom || ((online ?? []) as unknown[]).length > 0 });
+    return json({ hostInRoom, iAmHost: hostIds.has(user.id), needsHost, listenersOn: hostInRoom || ((online ?? []) as unknown[]).length > 0 });
   }
 
   // Live support rooms for the support page: only rooms with a host in them, and only how many people,

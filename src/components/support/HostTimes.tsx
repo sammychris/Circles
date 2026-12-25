@@ -87,6 +87,7 @@ export function BookTimeSheet({ host, onClose, onBooked }: { host: { id: string;
                 key={t.id}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
+                aria-checked={on}
                 accessibilityLabel={`${dayAndTime(t.startsAt)}, ${t.minutes} minutes`}
                 onPress={() => setChosen(t.id)}
                 style={({ pressed }) => ({ minHeight: size.minTarget + space[2], flexDirection: 'row', alignItems: 'center', gap: space[3], opacity: pressed ? opacity.pressed : 1 })}

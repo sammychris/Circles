@@ -230,6 +230,7 @@ function SoundRow({ on, onChange }: { on: boolean; onChange: (on: boolean) => vo
       accessibilityRole="switch"
       accessibilityLabel="Sound"
       accessibilityState={{ checked: on }}
+      aria-checked={on}
       onPress={() => onChange(!on)}
       style={{ minHeight: size.minTarget + space[1], flexDirection: 'row', alignItems: 'center', gap: space[3] }}
     >

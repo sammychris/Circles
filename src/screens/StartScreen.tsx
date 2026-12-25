@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, type ScrollView, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { AuthLayout } from '../components/AuthLayout';
 import { Button } from '../components/Button';
@@ -125,12 +125,18 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
   const cleanName = title.replace(/\s+/g, ' ').trim();
   const answered = useRef(false);
 
+  const scroll = useRef<ScrollView>(null);
+  const missing = [error, levelError, whoError].filter(Boolean).join(' ');
+
   const start = () => {
     const problem = titleProblem(title);
     if (problem) setError(TITLE_PROBLEM_TEXT[problem]);
     const needsLevel = door === 'learn' && !level;
     if (needsLevel) setLevelError('Choose a level.');
     if (inviteOnly === null) setWhoError('Choose who can join.');
+    // What's missing can be further down the page: go there, as well as saying it by the button.
+    if (!problem && (inviteOnly === null || needsLevel)) scroll.current?.scrollToEnd({ animated: true });
+    if (problem) scroll.current?.scrollTo({ y: 0, animated: true });
     if (problem || inviteOnly === null || needsLevel) return;
     if (when !== 'now') {
       if (!busy) void schedule(cleanName);
@@ -179,8 +185,10 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
             : 'Play any of the games with people you invite, or anyone.'
       }
       onBack={onBack}
+      scroll={scroll}
       footer={
         <>
+          {missing ? <ErrorLine message={missing} /> : null}
           {sendError ? <ErrorLine message={sendError} /> : null}
           <Button
             label={when === 'now' ? 'Start the room' : when === 'later' ? 'Schedule the room' : 'Create group'}
@@ -279,6 +287,7 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
                   key={d}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
+                  aria-checked={on}
                   accessibilityLabel={WEEKDAYS_SHORT[d]}
                   onPress={() => {
                     setWeekDays(on ? weekDays.filter((x) => x !== d) : [...weekDays, d]);

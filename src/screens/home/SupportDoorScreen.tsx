@@ -14,6 +14,7 @@ import type { Blocked } from '../../lib/safety';
 import { unsavePerson } from '../../lib/people';
 import { HostCardSheet, RequestSheet } from '../../components/support/HostCardSheet';
 import { BookTimeSheet, BookedTimes } from '../../components/support/HostTimes';
+import { RoomNeedsHost } from '../../components/support/RoomNeedsHost';
 import { OpenSessionCard, useOpenSession } from '../../components/support/OpenSession';
 import { AgeScreen } from '../AgeScreen';
 import { Notice } from '../../components/Notice';
@@ -21,7 +22,7 @@ import { Text } from '../../components/Text';
 import { Toast } from '../../components/Toast';
 import { ALERTS_NEED_PHONE, alertsWork, turnOnAlerts } from '../../lib/push';
 import { dayAndTime } from '../../lib/when';
-import { listSupportRooms, supportStatus, type RoomRequest, type SupportRoom } from '../../rooms/api';
+import { listSupportRooms, supportStatus, type RoomRequest, type SupportRoom, type SupportStatus } from '../../rooms/api';
 import {
   BADGE,
   cancelRequest,
@@ -53,7 +54,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSave
   const [ageFor, setAgeFor] = useState<HostCard | null>(null);
   const answered = useRef(false);
   const colors = useColors();
-  const [status, setStatus] = useState<{ hostInRoom: boolean; iAmHost: boolean } | null>(null);
+  const [status, setStatus] = useState<SupportStatus | null>(null);
   const [rooms, setRooms] = useState<SupportRoom[] | null>(null);
   const [hosts, setHosts] = useState<HostCard[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -227,6 +228,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSave
       }
     >
       <OpenSessionCard session={session} onEnter={onEnter} />
+      <RoomNeedsHost status={status} onEnter={onEnter} />
       {waitingId ? (
         <View style={{ gap: space[2], backgroundColor: colors.surface, borderRadius: radius.card, padding: space[4] }} accessibilityLiveRegion="polite">
           <Text variant="bodyStrong">{waiting ? `Waiting for ${waiting.hostNickname} to answer…` : 'Waiting for an answer…'}</Text>
@@ -308,7 +310,7 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSave
               <>
                 <Button label="Come in" variant="primary" onPress={() => onEnter({ kind: 'match', door: 'support', mood: null })} />
                 <Text variant="meta" color="textMeta" center>
-                  {status?.iAmHost && !status.hostInRoom ? "You're a host, so you'll open a room." : 'Join and listen first. Your mic starts off.'}
+                  {status?.needsHost ? 'You go into the room that needs a host.' : status?.iAmHost && !status.hostInRoom ? "You're a host, so you'll open a room." : 'Join and listen first. Your mic starts off.'}
                 </Text>
               </>
             ) : (
@@ -393,18 +395,20 @@ export function SupportDoorScreen({ me, onBack, onEnter, onBecomeHost, onAgeSave
             Nobody, not even friends, sees you're here
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onBecomeHost}
-          style={{ minHeight: size.minTarget, flexDirection: 'row', alignItems: 'center', gap: space[1] }}
-        >
-          <Text variant="meta" color="textSoft">
-            Want to help others?
-          </Text>
-          <Text variant="metaStrong" style={{ textDecorationLine: 'underline' }}>
-            Become a host
-          </Text>
-        </Pressable>
+        {status?.iAmHost ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onBecomeHost}
+            style={{ minHeight: size.minTarget, flexDirection: 'row', alignItems: 'center', gap: space[1] }}
+          >
+            <Text variant="meta" color="textSoft">
+              Want to help others?
+            </Text>
+            <Text variant="metaStrong" style={{ textDecorationLine: 'underline' }}>
+              Become a host
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       <HostCardSheet

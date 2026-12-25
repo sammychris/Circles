@@ -11,6 +11,7 @@ export function Pill({ label, selected, onPress }: { label: string; selected: bo
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
+      aria-checked={selected}
       accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -36,20 +37,22 @@ export function Pill({ label, selected, onPress }: { label: string; selected: bo
   );
 }
 
+function Face({ Icon, color }: { Icon: typeof Minus; color: string }) {
+  return <Icon size={size.icon} color={color} strokeWidth={size.iconStroke} />;
+}
+
 const STEP_MIN = 15;
 const DAY_MIN = 24 * 60;
 
-// A time of day in 15-minute steps. Big buttons either side, the time in the middle.
+// A time of day in 15-minute steps, or whole hours. Big buttons either side, the time in the middle.
 export function TimeStepper({ minutes, onChange }: { minutes: number; onChange: (m: number) => void }) {
   const colors = useColors();
   const at = new Date(2026, 0, 1, Math.floor(minutes / 60), minutes % 60);
-  const button = (label: string, Icon: typeof Minus, delta: number) => (
+  const button = (label: string, face: typeof Minus | string, delta: number) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint="Press and hold to move a whole hour."
       onPress={() => onChange((minutes + delta + DAY_MIN) % DAY_MIN)}
-      onLongPress={() => onChange((minutes + delta * 4 + DAY_MIN) % DAY_MIN)}
       style={({ pressed }) => ({
         width: size.minTarget + space[2],
         height: size.minTarget + space[2],
@@ -60,16 +63,18 @@ export function TimeStepper({ minutes, onChange }: { minutes: number; onChange: 
         opacity: pressed ? opacity.pressed : 1,
       })}
     >
-      <Icon size={size.icon} color={colors.text} strokeWidth={size.iconStroke} />
+      {typeof face === 'string' ? <Text variant="metaStrong">{face}</Text> : <Face Icon={face} color={colors.text} />}
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[4] }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
+      {button('1 hour earlier', '−1 h', -4 * STEP_MIN)}
       {button('15 minutes earlier', Minus, -STEP_MIN)}
       <Text variant="title" accessibilityLiveRegion="polite" style={{ minWidth: size.rowAction, textAlign: 'center' }}>
         {clockWords(at)}
       </Text>
       {button('15 minutes later', Plus, STEP_MIN)}
+      {button('1 hour later', '+1 h', 4 * STEP_MIN)}
     </View>
   );
 }

@@ -166,7 +166,12 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter, on
       header={group.private ? <Chip Icon={Lock} label="Invite only" fg={colors.textSoft} bg={colors.raised} /> : undefined}
       onBack={onBack}
       backLabel={backLabel}
-      footer={footer}
+      footer={
+        <>
+          {error ? <ErrorLine message={error} /> : null}
+          {footer}
+        </>
+      }
     >
       <View style={{ gap: space[2] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
@@ -219,8 +224,6 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter, on
       <Text variant="meta" color="textMeta">
         Be kind. Let everyone have a turn. Room rules apply in every meeting.
       </Text>
-
-      {error ? <ErrorLine message={error} /> : null}
 
       {joined ? <Button label="Invite your people" onPress={() => setInviteOpen(true)} /> : null}
 
