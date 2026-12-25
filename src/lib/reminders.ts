@@ -185,12 +185,13 @@ async function clearNow(userId: string | null): Promise<void> {
 }
 
 // Tapping a reminder (also when it opened the app): the scheduled room it's about, and when it starts.
-// Tapping an invitation alert: Groups, where the invitation is.
+// Tapping an invitation alert: Groups, where the invitation is. A danger alert (the Circles team): the alerts.
 export function onReminderTap(
   open: (scheduledId: string, startsAt: Date | null) => void,
   onInvitation?: () => void,
   // Every other alert, by its kind ('booked', 'support_open', 'people_here', 'one_on_one_request'…).
   onOther?: (kind: string) => void,
+  onDanger?: () => void,
 ): () => void {
   if (!supported) return () => {};
   const take = (response: Notifications.NotificationResponse | null) => {
@@ -199,6 +200,11 @@ export function onReminderTap(
     if (data?.kind === 'invitation') {
       Notifications.clearLastNotificationResponse();
       onInvitation?.();
+      return;
+    }
+    if (data?.kind === 'danger') {
+      Notifications.clearLastNotificationResponse();
+      onDanger?.();
       return;
     }
     if (typeof data?.scheduledId !== 'string') {

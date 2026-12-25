@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AlertTriangle,
   Ban,
   Bell,
   BookOpen,
@@ -49,6 +50,9 @@ type Props = {
   // Becoming a host, or a host's tools.
   onHosting: () => void;
   onLogOut: () => void;
+  // The Circles team only: danger alerts, and how many nobody has dealt with. Null for everyone else.
+  alertsOpen: number | null;
+  onAlerts: () => void;
   // Manage account, where Delete my account lives (one step in, docs/me-page-spec.md).
   onManage: () => void;
   // A note to show once on arrival, e.g. "Email added. Your account is safe."
@@ -99,7 +103,7 @@ function Row({ Icon, title, value, onPress, dim }: { Icon: Icon; title: string; 
 }
 
 // Me: who you are to others, and your settings, in one compact list (docs/me-page-spec.md).
-export function MeScreen({ me, email, onEdit, onAddEmail, onPassword, onNotifications, onBlocked, onHelpContact, onHosting, onLogOut, onManage, notice }: Props) {
+export function MeScreen({ me, email, onEdit, onAddEmail, onPassword, onNotifications, onBlocked, onHelpContact, onHosting, onLogOut, onManage, alertsOpen, onAlerts, notice }: Props) {
   const colors = useColors();
   const edges = useScreenEdges();
   const scroll = useTabScroll('me');
@@ -175,6 +179,12 @@ export function MeScreen({ me, email, onEdit, onAddEmail, onPassword, onNotifica
           </View>
           <ChevronRight size={size.icon} color={colors.textMeta} strokeWidth={size.iconStroke} />
         </Pressable>
+
+        {alertsOpen !== null ? (
+          <Group title="Circles team">
+            <Row Icon={AlertTriangle} title="Danger alerts" value={alertsOpen === 0 ? undefined : `${alertsOpen} open`} onPress={onAlerts} />
+          </Group>
+        ) : null}
 
         <Group title="Account">
           {/* Ready for phone checks: the number will never be shown to anyone. */}

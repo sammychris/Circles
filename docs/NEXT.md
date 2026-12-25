@@ -5,6 +5,23 @@ Last updated 2026-12-24.
 
 ---
 
+## 0000. Waiting to go live: the danger button (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` part 24. It sits on top of the 11 main fixes and goes live with them, in the same order (database, room server, app). Nothing is live until Sammy says yes.
+
+1. **Database:** the same `npx supabase db push` also adds `20261021000000_danger_alerts.sql`. It must come before the room server.
+2. **Who gets the alerts:** once, in Supabase › SQL Editor, with the nickname of Sammy's own account:
+   `insert into public.team_members (user_id) select id from public.profiles where lower(nickname) = lower('THE_NICKNAME') on conflict do nothing;`
+   Without this row nobody is alerted, and the danger page says so.
+3. **Room server and app:** as below. No new build is needed.
+4. **On Sammy's phone:** open the updated app, allow notifications, then Me › Danger alerts › **Send a test alert to my phone**. It should ring.
+
+**To undo:** deploy the previous room server and app. The two new tables can stay.
+
+**Open:** a checked crisis line; whether more people than Sammy get the alerts (add a row each); a second way to reach him (email or text) needs an account with a sender.
+
+---
+
 ## 000. Waiting to go live: the 11 main fixes (2026-12-24)
 
 What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy says yes. In this order:
@@ -29,12 +46,12 @@ What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy s
 
 Built to CIRCLES_INTENT.md › Support and docs/support-section-spec.md. Database (`20261015000000_support_hosts.sql`) and room server are **live**; the app part reaches phones with `npx expo start` (live mode) or the usual update.
 
-**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer and a 2-minute note → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, urgent report to the team).
+**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer and a 2-minute note → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, alerts the team, part 24).
 
 **Sammy's steps:**
 1. **Review host applications:** Supabase › Table editor › `host_applications`. Read the row (professionals: check the licence number with the body named). Set `status` to `approved`, `needs_changes` (write `review_note`) or `rejected`, and save. Approved = a host straight away.
 2. **Existing hosts** (added by hand before) have no card yet: ask them to apply in the app (approve them quickly), so they get a card and badge.
-3. **Crisis numbers:** `src/content/helplines.ts` is still empty, so "In crisis? Get help now" and "May be in danger" open a help sheet without numbers. Send Claude checked numbers.
+3. **Crisis numbers:** `src/content/helplines.ts` is empty except 112 (from Sammy, 2026-12-25). A crisis line and a youth helpline are still missing. Send Claude checked numbers.
 4. **Payments (paid one-on-one):** needs a payment provider account (Paystack suggested for naira). Until then, paid sessions show their price but can't be booked ("Paying in the app is coming soon"). Free sessions and a professional's free first session work.
 
 5. **Messages from Help & contact** land in Supabase › Table editor › `feedback` (problems, questions, ideas). Old nicknames are in `nickname_history`.

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
   Cloud,
@@ -44,6 +45,8 @@ export type GameModeEnv = {
   // Leave game (players), Stop watching (watchers) or End game (the starter). Null when there's none.
   exit: { label: string; onPress: () => void } | null;
   onLeaveRoom: () => void;
+  // The danger button: alerts the Circles team and opens the danger page.
+  onDanger: () => void;
   // A short reconnect: the board greys until the game is back.
   reconnecting: boolean;
   // Toasts and notes that sit just above the bottom bar.
@@ -482,6 +485,7 @@ export function GameStage({ kind, gameKey, turn, score, faces, board, controls, 
           />
           <SoundRow on={soundOn} onChange={setSoundOn} />
           <MenuRow Icon={Flag} label="Report or block someone" onPress={() => fromMenu(() => setPeopleOpen(true))} />
+          <MenuRow Icon={AlertTriangle} label="I'm in danger" onPress={() => fromMenu(env.onDanger)} />
           {env.exit ? (
             <MenuRow
               Icon={LogOut}

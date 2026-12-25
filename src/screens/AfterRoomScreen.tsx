@@ -18,12 +18,19 @@ import { BookTimeSheet } from '../components/support/HostTimes';
 import { rateSession } from '../support/api';
 import { dayAndTime } from '../lib/when';
 import type { RoomRequest } from '../rooms/api';
+import type { Danger } from '../lib/danger';
 import type { Blocked } from '../lib/safety';
 import type { RoomSummary, SeenPerson } from '../voice/useVoiceRoom';
-import { border, size, space, useColors } from '../theme';
+import { border, motion, size, space, useColors } from '../theme';
 
 // oneOnOneId: after a one-on-one you asked for, an optional "How was it?" (support-section-spec.md).
-type Props = { me: { id: string; nickname: string }; summary: RoomSummary; oneOnOneId?: string; onDone: () => void; onEnter: (r: RoomRequest) => void;
+type Props = {
+  me: { id: string; nickname: string };
+  summary: RoomSummary;
+  oneOnOneId?: string;
+  onDanger: (danger: Danger) => void;
+  onDone: () => void;
+  onEnter: (r: RoomRequest) => void;
   // Missing once the account has an email.
   onAddEmail?: () => void;
 };
@@ -37,7 +44,7 @@ function role(p: SeenPerson): string {
 }
 
 // "Thanks for being there" (docs/screens/07-after-the-room.png). Nothing here is pre-selected.
-export function AfterRoomScreen({ me, summary, oneOnOneId, onDone, onEnter, onAddEmail }: Props) {
+export function AfterRoomScreen({ me, summary, oneOnOneId, onDanger, onDone, onEnter, onAddEmail }: Props) {
   const colors = useColors();
   // Left by mistake, or the call dropped: the session is still open, so the way back comes first and
   // the questions wait until it's over.
@@ -267,6 +274,9 @@ export function AfterRoomScreen({ me, summary, oneOnOneId, onDone, onEnter, onAd
           setReportOpen(false);
           setHelpOpen(true);
         }}
+        onDanger={(p, details) =>
+          setTimeout(() => onDanger({ room: { id: summary.room.id, oneOnOne: false }, atRisk: p, threat: null, others: [], details, separate: null }), motion.slow)
+        }
       />
       <BookTimeSheet
         host={booking && host ? { id: host.id, name: host.nickname } : null}

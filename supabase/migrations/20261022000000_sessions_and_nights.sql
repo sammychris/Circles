@@ -26,7 +26,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (select 1 from public.reports r where r.room_id = p_room and r.reason = 'danger');
+  -- The danger button's own list first ("I pressed this by mistake" takes it back); a danger report sent
+  -- another way counts too.
+  select exists (select 1 from public.danger_alerts a where a.room_id = p_room and a.mistake_at is null)
+    or (
+      exists (select 1 from public.reports r where r.room_id = p_room and r.reason = 'danger')
+      and not exists (select 1 from public.danger_alerts a where a.room_id = p_room)
+    );
 $$;
 
 -- Can the two still go back in?

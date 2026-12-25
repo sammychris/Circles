@@ -28,6 +28,9 @@ import { BlockedScreen, EditProfileScreen, HelpContactScreen, ManageAccountScree
 import { ActivityScreen } from './src/screens/ActivityScreen';
 import { WatchScreen } from './src/screens/home/WatchScreen';
 import { HostApplyScreen } from './src/screens/HostApplyScreen';
+import { AlertsScreen } from './src/screens/AlertsScreen';
+import { DangerSheet } from './src/components/DangerSheet';
+import { teamAlerts, type Danger } from './src/lib/danger';
 import { HostToolsScreen } from './src/screens/HostToolsScreen';
 import { AfterRoomScreen } from './src/screens/AfterRoomScreen';
 import { PausedScreen } from './src/screens/PausedScreen';
@@ -57,7 +60,8 @@ import { askFirst } from './src/lib/ask';
 import { forgetHere, forgetVisits, hereAfterRefresh, rememberHere, rememberVisit } from './src/lib/roomHistory';
 import { forgetInvitationsSeen, hasNewInvitations, myInvitations } from './src/rooms/invitations';
 import { UnderAgeScreen } from './src/screens/UnderAgeScreen';
-import { space, useColors } from './src/theme';
+import { AlertTriangle } from 'lucide-react-native';
+import { border, size, space, useColors } from './src/theme';
 
 function Centered({ children }: { children?: React.ReactNode }) {
   const colors = useColors();
@@ -161,6 +165,7 @@ type Screen =
   | { name: 'hosting' }
   | { name: 'editProfile' }
   | { name: 'notifications' }
+  | { name: 'alerts' }
   | { name: 'blocked' }
   // From Me, or from the under-18 page with a message begun.
   | { name: 'helpContact'; draft?: string }
@@ -330,6 +335,11 @@ function SignedIn({
                   ? { name: 'explore' }
                   : { name: 'door', door: 'support' },
           ),
+        // Over whatever is open: a room is minimised, never left.
+        () => {
+          setRoomShown(false);
+          setScreen({ name: 'alerts' });
+        },
       ),
     [],
   );
@@ -370,6 +380,29 @@ function SignedIn({
     return () => sub.remove();
   }, [ready]);
 
+  // Danger was pressed: the page opens over everything, and stays when blocking takes you out of the room.
+  const [danger, setDanger] = useState<Danger | null>(null);
+  // The Circles team: how many danger alerts nobody has opened or dealt with. Null for everyone else.
+  const [teamOpen, setTeamOpen] = useState<{ unseen: number; open: number } | null>(null);
+  const onAlerts = screen.name === 'alerts';
+  useEffect(() => {
+    if (!ready) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const check = () =>
+      void teamAlerts()
+        .then((list) => {
+          setTeamOpen(list && { unseen: list.filter((a) => !a.seen && !a.done && !a.mistake).length, open: list.filter((a) => !a.done && !a.mistake).length });
+          // Everyone else is asked once, not every 15 seconds.
+          if (!list && timer) clearInterval(timer);
+        })
+        .catch(() => {});
+    check();
+    timer = setInterval(check, 15_000);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [ready, onAlerts]);
+
   // The dot on the Groups tab: a new invitation since Groups was last opened. Checked every minute.
   const [groupsDot, setGroupsDot] = useState(false);
   const clearGroupsDot = useCallback(() => setGroupsDot(false), []);
@@ -409,7 +442,7 @@ function SignedIn({
       else if (screen.name === 'start')
         setScreen(screen.door === 'learn' ? { name: 'learn', subject: screen.subject ?? '' } : { name: 'door', door: screen.door });
       else if (screen.name === 'learn') setScreen({ name: 'door', door: 'learn' });
-      else if (['addEmail', 'password', 'hosting', 'editProfile', 'notifications', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)) setScreen({ name: 'me' });
+      else if (['addEmail', 'password', 'hosting', 'editProfile', 'notifications', 'alerts', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)) setScreen({ name: 'me' });
       else if (screen.name === 'hostApply') setScreen(screen.from === 'support' ? { name: 'door', door: 'support' } : { name: 'hosting' });
       else setScreen({ name: 'home' });
       return true;
@@ -474,7 +507,7 @@ function SignedIn({
         ? screen.name
         : screen.name === 'group'
           ? screen.from
-          : ['hosting', 'notifications', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)
+          : ['hosting', 'notifications', 'alerts', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)
             ? 'me'
             : null;
   const roomOpen = !!active && roomShown;
@@ -484,6 +517,19 @@ function SignedIn({
     <TabsProvider value={tabs}>
       <HereProvider value={hereId}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {teamOpen && teamOpen.unseen > 0 && !onAlerts ? (
+          <View style={{ paddingTop: insets.top + space[2], paddingHorizontal: space.gutter }}>
+            <Button
+              label={teamOpen.unseen === 1 ? 'Someone pressed danger. Open it' : `${teamOpen.unseen} danger alerts. Open them`}
+              icon={<AlertTriangle size={size.iconButton20} color={colors.danger} strokeWidth={size.iconStroke} />}
+              style={{ borderWidth: border.selected, borderColor: colors.danger }}
+              onPress={() => {
+                setRoomShown(false);
+                setScreen({ name: 'alerts' });
+              }}
+            />
+          </View>
+        ) : null}
         {roomOpen ? null : <View style={{ flex: 1 }}>{renderPage()}</View>}
         {active ? (
           // Minimised with no tab bar under it (Start, after a room…): clear of the phone's gesture bar.
@@ -497,7 +543,8 @@ function SignedIn({
               onExpand={() => setRoomShown(true)}
               onCanMinimise={setCanMinimise}
               onHere={onHere}
-              onLeft={(summary) => {
+              onDanger={setDanger}
+              onLeft={(summary, straightHome) => {
                 const request = active.request;
                 setActive(null);
                 setRoomShown(false);
@@ -507,7 +554,7 @@ function SignedIn({
                 if (summary) void rememberVisit(me.id, summary.room);
                 if (summary) setScreen({ name: 'after', summary, oneOnOneId: rateId(request, summary, me.id) });
                 // A room that never started: back to the form, with what they typed still there.
-                else if (request.kind === 'create') setScreen({ name: 'start', door: request.door, draft: request });
+                else if (request.kind === 'create' && !straightHome) setScreen({ name: 'start', door: request.door, draft: request });
                 else home();
                 void myBan()
                   .then(setBan)
@@ -517,6 +564,7 @@ function SignedIn({
             />
           </View>
         ) : null}
+        {danger ? <DangerSheet me={me.id} danger={danger} onClose={() => setDanger(null)} /> : null}
         {tab && !roomOpen ? (
           <TabBar
             current={tab}
@@ -544,6 +592,7 @@ function SignedIn({
             me={me}
             summary={screen.summary}
             oneOnOneId={screen.oneOnOneId}
+            onDanger={setDanger}
             onDone={home}
             onEnter={enter}
             onAddEmail={EMAIL_ENABLED && !realEmail(session.user.email) ? () => setScreen({ name: 'addEmail' }) : undefined}
@@ -568,6 +617,8 @@ function SignedIn({
         );
       case 'notifications':
         return <NotificationsScreen me={me} onBack={() => setScreen({ name: 'me' })} />;
+      case 'alerts':
+        return <AlertsScreen onBack={() => setScreen({ name: 'me' })} />;
       case 'blocked':
         return <BlockedScreen me={me} onBack={() => setScreen({ name: 'me' })} />;
       case 'helpContact':
@@ -589,6 +640,8 @@ function SignedIn({
             notice={screen.notice}
             onEdit={() => setScreen({ name: 'editProfile' })}
             onNotifications={() => setScreen({ name: 'notifications' })}
+            alertsOpen={teamOpen && teamOpen.open}
+            onAlerts={() => setScreen({ name: 'alerts' })}
             onBlocked={() => setScreen({ name: 'blocked' })}
             onHelpContact={() => setScreen({ name: 'helpContact' })}
             onHosting={() => setScreen({ name: 'hosting' })}
@@ -677,7 +730,7 @@ function SignedIn({
           );
         }
         if (screen.door === 'support') {
-          return <SupportDoorScreen me={me} onBack={home} onAgeSaved={() => void reload()} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
+          return <SupportDoorScreen onDanger={setDanger} me={me} onBack={home} onAgeSaved={() => void reload()} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
         }
         if (screen.door === 'play') {
           return <PlayDoorScreen me={me} onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;

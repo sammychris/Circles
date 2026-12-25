@@ -23,6 +23,9 @@ type Props = {
   onAlsoBlock: (person: Person) => void;
   // Opens the help options. Missing until the help screen exists.
   onSeeHelp?: () => void;
+  // "Someone may be in danger" goes to the danger page instead, which alerts the Circles team and saves
+  // the report itself.
+  onDanger: (person: Person, details: string) => void;
   // What was on the table, sent along with the report (activities.md › Safety).
   evidence?: string | null;
 };
@@ -31,7 +34,7 @@ type Stage = 'who' | 'what' | 'sent';
 const COUNTER_FROM = 400;
 
 // The three report sheets from docs/design/pages/report-and-block.md.
-export function ReportSheet({ visible, roomId, people, startWith, onClose, onAlsoBlock, onSeeHelp, evidence }: Props) {
+export function ReportSheet({ visible, roomId, people, startWith, onClose, onAlsoBlock, onSeeHelp, onDanger, evidence }: Props) {
   const colors = useColors();
   const [stage, setStage] = useState<Stage>(startWith ? 'what' : 'who');
   const [target, setTarget] = useState<ReportTarget | null>(startWith);
@@ -176,11 +179,16 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
           {error ? <ErrorLine message={error} /> : null}
           {!startWith ? <Button label="Back" variant="quiet" disabled={busy} onPress={() => setStage('who')} /> : null}
           <Button
-            label="Send report"
+            label={reason === 'danger' && target !== 'room' ? 'Alert the Circles team' : 'Send report'}
             variant="primary"
             loading={busy}
             disabled={target !== 'room' && !reason}
-            onPress={() => void send()}
+            onPress={() => {
+              if (reason === 'danger' && target && target !== 'room') {
+                onClose();
+                onDanger(target, details);
+              } else void send();
+            }}
           />
         </>
       ) : null}

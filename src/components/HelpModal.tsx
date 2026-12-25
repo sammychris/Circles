@@ -1,8 +1,9 @@
-import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertTriangle, Heart, Phone, X } from 'lucide-react-native';
 import type { ComponentType } from 'react';
-import { CRISIS_LINE, EMERGENCY_NUMBER } from '../content/helplines';
+import { CRISIS_LINE, EMERGENCY_NUMBER, WHERE_IT_WORKS } from '../content/helplines';
+import { dial } from '../lib/danger';
 import { radius, size, space, useColors } from '../theme';
 import { Button } from './Button';
 import { Text } from './Text';
@@ -29,14 +30,15 @@ function CallCard({ Icon, iconColor, title, line, number }: { Icon: Icon; iconCo
           {line}
         </Text>
       </View>
-      <Button label="Call" onPress={() => void Linking.openURL(`tel:${number.replace(/[^\d+]/g, '')}`)} />
+      <Button label="Call" onPress={() => dial(number)} />
     </View>
   );
 }
 
 // "You don't have to carry this alone" (docs/screens/03-need-more-help.png). Opens over the room,
 // so voice keeps going. Nobody in the room can see that it was opened.
-export function HelpModal({ visible, onClose, inRoom }: { visible: boolean; onClose: () => void; inRoom: boolean }) {
+// byHost: a host opened it on this person's phone, so it never claims that nobody knows.
+export function HelpModal({ visible, onClose, inRoom, byHost = false }: { visible: boolean; onClose: () => void; inRoom: boolean; byHost?: boolean }) {
   const colors = useColors();
   const noNumbers = !CRISIS_LINE && !EMERGENCY_NUMBER;
   return (
@@ -70,7 +72,9 @@ export function HelpModal({ visible, onClose, inRoom }: { visible: boolean; onCl
             You don't have to carry this alone
           </Text>
           <Text variant="body" color="textSoft">
-            {inRoom
+            {byHost
+              ? 'Your host opened this for you, in case you need more help than a chat tonight. Nobody else in the room can see it.'
+              : inRoom
               ? 'If tonight feels like too much, talk to someone trained to help. Nobody in the room can see that you opened this.'
               : 'If tonight feels like too much, talk to someone trained to help.'}
           </Text>
@@ -86,6 +90,11 @@ export function HelpModal({ visible, onClose, inRoom }: { visible: boolean; onCl
               line={`Call ${EMERGENCY_NUMBER}`}
               number={EMERGENCY_NUMBER}
             />
+          ) : null}
+          {EMERGENCY_NUMBER ? (
+            <Text variant="body" color="textSoft">
+              {`${WHERE_IT_WORKS} If you can, tell someone you trust how you're feeling.`}
+            </Text>
           ) : null}
           {noNumbers ? (
             <View style={{ backgroundColor: colors.surface, borderRadius: radius.card, padding: space[4], gap: space[2] }}>
@@ -106,7 +115,7 @@ export function HelpModal({ visible, onClose, inRoom }: { visible: boolean; onCl
           <Button label={inRoom ? 'Back to the room' : 'Close'} variant="quiet" onPress={onClose} />
           {inRoom ? (
             <Text variant="meta" color="textMeta" center>
-              The host isn't told. You can open this again any time.
+              {byHost ? 'You can open this again any time.' : "The host isn't told. You can open this again any time."}
             </Text>
           ) : null}
         </View>

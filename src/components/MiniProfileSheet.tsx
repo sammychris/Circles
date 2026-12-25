@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { Ban, Bookmark, Check, Flag } from 'lucide-react-native';
+import { AlertTriangle, Ban, Bookmark, Check, Flag } from 'lucide-react-native';
 import { border, size, space, useColors } from '../theme';
 import { Avatar } from './Avatar';
 import { Button } from './Button';
@@ -15,12 +15,16 @@ type Props = {
   onToggleSave: (person: SheetPerson) => void;
   onBlock: (person: SheetPerson) => void;
   onReport: (person: SheetPerson) => void;
+  // The danger button: this person is putting you in danger. Alerts the Circles team at once.
+  onDanger: (person: SheetPerson) => void;
 };
 
 // Tap someone in the room (docs/screens/08-mini-profile.png). Only the nickname is ever shown.
-export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock, onReport }: Props) {
+export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock, onReport, onDanger }: Props) {
   const colors = useColors();
   if (!person) return null;
+  // Three side by side, on the smallest phones too.
+  const third = { flex: 1, paddingHorizontal: space[1] };
   return (
     <Sheet visible onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[4] }}>
@@ -63,16 +67,29 @@ export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock
         <Button
           label="Block"
           variant="quiet"
+          style={third}
           icon={<Ban size={size.iconButton20} color={colors.textSoft} strokeWidth={size.iconStroke} />}
           onPress={() => onBlock(person)}
         />
         <Button
           label="Report"
           variant="quiet"
+          style={third}
           icon={<Flag size={size.iconButton20} color={colors.textSoft} strokeWidth={size.iconStroke} />}
           onPress={() => onReport(person)}
         />
+        <Button
+          label="Danger"
+          variant="quiet"
+          style={third}
+          accessibilityHint="Alerts the Circles team straight away"
+          icon={<AlertTriangle size={size.iconButton20} color={colors.danger} strokeWidth={size.iconStroke} />}
+          onPress={() => onDanger(person)}
+        />
       </View>
+      <Text variant="meta" color="textMeta" center>
+        Danger alerts the Circles team straight away.
+      </Text>
     </Sheet>
   );
 }
