@@ -58,6 +58,7 @@
     changed_since: 'Their account has changed since this appeal. Open their page to see it.',
     room_is_private: 'Nobody can see who is in this room, unless there is an open report from it.',
     is_owner: "The owner can't be changed here.",
+    is_member: 'That email belongs to a Circles account. Use another one, only for the admin.',
     bad_name: 'Write their name.',
     bad_email: "That email address doesn't look right.",
     bad_date: "That date doesn't look right.",

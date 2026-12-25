@@ -191,6 +191,9 @@ declare
 begin
   select * into was from public.admins x where x.user_id = p_user for update;
   if was.role = 'owner' then raise exception 'is_owner'; end if;
+  -- An admin's account is only for the admin. The owner hands out its sign-in codes, so it can never be the
+  -- account someone uses in Circles.
+  if exists (select 1 from public.profiles p where p.id = p_user and p.nickname is not null) then raise exception 'is_member'; end if;
   if char_length(btrim(coalesce(p_name, ''))) not between 1 and 40 then raise exception 'bad_name'; end if;
   if nullif(btrim(coalesce(p_member_nickname, '')), '') is not null then
     select p.id into own from public.profiles p where lower(p.nickname) = lower(btrim(p_member_nickname));

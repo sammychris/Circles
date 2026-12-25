@@ -33,6 +33,11 @@ module.exports = async (ctx) => {
     await fails(mia.call('admin_history'), 'not_admin');
   });
 
+  await check("an account someone uses in Circles can never become an admin's account", async () => {
+    const m = await person('base_member');
+    await fails(owner.call('admin_team_save', [m, 'Sneaky', 'm@example.com', ['safety'], null, false]), 'is_member');
+  });
+
   await check('the owner cannot be changed or removed from the page', async () => {
     await fails(owner.call('admin_team_save', [owner.id, 'X', null, [], null, true]), 'is_owner');
   });

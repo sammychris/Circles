@@ -892,7 +892,34 @@ Sammy: friends can write to each other any time, and anyone can write to someone
 **Limits**
 - Real phone alerts, a real keyboard over the chat, and a real voice connection that drops were not tested.
 - Not locked end to end. The privacy text says so, and is a draft until Sammy approves it.
-- Until the admin area exists, reported messages are read in Supabase › Table editor › `reports` (the `evidence` column).
+- Until the admin area (part 28) is live, reported messages are read in Supabase › Table editor › `reports` (the `evidence` column).
+
+---
+
+## 28. The admin (2026-12-25)
+
+Sammy: "Start building", only Sammy as admin for now, and "Make sure that it's scalable actually, so that other admins can come later." What it does, how to try it and how it goes live: `docs/ADMIN.md`. Built on top of part 27, on the branch `claude/circles-admin`. **Not live.**
+
+**Fixed on the way, needed before any going live**
+- Supabase stopped giving the server access to new tables on 30 October 2026. Without `20261101000000_before_going_live.sql`, logging in and danger alerts would fail on the live database. The database checks now follow that rule, so they catch it.
+- A second report about someone vanished into an old closed one. It now opens a new one.
+- A banned person could delete the account and start again. The nickname and phone are now kept for as long as the ban lasts.
+- A paused person stayed in the room they were in. The admin takes them out.
+
+**How it's built**
+- Six migrations, `20261101000000` to `20261101050000`; a new Edge Function `admin` (voice rooms, phone alerts, photos in a report, admin accounts); the website in `admin/`, plain files with nothing to install; in the app, `TeamNoteScreen` and appeals.
+- Reads and changes are database functions that each start with `admin_must('…')`. The page only passes them on. Permissions: `safety`, `close`, `hosts`, `messages`, `rooms`, `settings`; the owner has all of them and the Team page.
+- Long lists use "what comes after this one", with an index for each, not page numbers.
+
+**Choices Claude made** (easy to change): pauses of 24 hours, 7 or 30 days; signed out after 30 minutes away; under 18 and sexual reports come right after danger; "waiting too long" after 2 hours; new admins get a code from the owner, so no email has to be sent.
+
+**Left out on purpose:** listening to rooms, the chat of a room (it's never kept), who joined and left when (it isn't kept), moods for each host, moods and room sizes in Settings (they're in the app's code), and a crisis line, which waits for a number Sammy has checked.
+
+**Checked**
+- 48 new database checks (189 in all) and 23 new app and page tests (320 in all). They include every page and its main buttons opened on a real copy of the database.
+- Checked against the `circles-reviewer` list by the session that built it, not yet by fresh eyes.
+
+**Limits:** see "Not checked" in `docs/ADMIN.md`. Two new lines in the privacy text wait for Sammy: who was in the room when a report is sent, and what is kept after a pause or closing.
 
 ---
 

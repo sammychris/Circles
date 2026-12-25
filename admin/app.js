@@ -668,7 +668,7 @@
     const addPage = h('div', {});
     const first = () => put(addPage, h('div', { class: 'buttons' }, button('Add an admin', () => {
       const name = text({ maxlength: 40, autocapitalize: 'words' }); const email = text({ type: 'email' }); const member = text({ maxlength: 20 }); const ticks = canTicks([]); const err = problem();
-      put(addPage, card(title('Add an admin'), field('Name', name, 'The rest of the team sees this next to what they do.'), field('Email', email, 'They sign in with it.'), ticks.el, field('Their own Circles nickname', member, 'If they use Circles too. They then never handle a report about themselves.'), err, h('div', { class: 'buttons' }, button('Add them', async () => {
+      put(addPage, card(title('Add an admin'), field('Name', name, 'The rest of the team sees this next to what they do.'), field('Email', email, 'They sign in with it. Not one they already use in the Circles app.'), ticks.el, field('Their own Circles nickname', member, 'If they use Circles too. They then never handle a report about themselves.'), err, h('div', { class: 'buttons' }, button('Add them', async () => {
         put(err);
         if (!ticks.get().length) return void put(err, 'Tick at least one thing they can do.');
         try { const r = await api.server({ action: 'team_add', name: name.value.trim(), email: email.value.trim(), can: ticks.get(), member: member.value.trim() || null }); await show(codeCard(name.value.trim(), r.code)); } catch (e) { if (!stopped(e)) put(err, W.say(e)); }

@@ -30,7 +30,7 @@
 
     // The team ------------------------------------------------------------------------------------------------------------------
     const team = [
-      { id: 'owner', name: 'Owner', email: 'owner@example.com', role: 'owner', can: [], member: null, added_at: at(500) },
+      { id: 'owner', name: 'You', email: 'owner@example.com', role: 'owner', can: [], member: null, added_at: at(500) },
       { id: 'rosa', name: 'Rosa', email: 'rosa@example.com', role: 'admin', can: ['safety', 'rooms'], member: 'Orbit', added_at: at(200) },
       { id: 'femi', name: 'Femi', email: 'femi@example.com', role: 'admin', can: ['hosts', 'messages'], member: null, added_at: at(100) },
     ];

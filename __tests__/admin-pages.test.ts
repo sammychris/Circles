@@ -124,7 +124,7 @@ describe('the admin with sample data', () => {
     await p.press('Undo this');
     p.fill('Why?', 'Wrong person');
     await p.press('Undo it');
-    expect(p.text()).toContain('Undone by Owner');
+    expect(p.text()).toContain('Undone by You');
     expect(p.errors).toEqual([]);
   });
 

@@ -70,7 +70,7 @@ main:focus { outline: none; }
 /* Lists and cards */
 .list { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
 .list:empty { display: none; }
-.row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 14px 18px; min-height: 60px; color: var(--text); text-decoration: none; border-left: 4px solid transparent; }
+.row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 120px; gap: 4px 16px; align-items: center; padding: 14px 18px; min-height: 60px; color: var(--text); text-decoration: none; border-left: 4px solid transparent; }
 .row + .row { border-top: 1px solid var(--line); }
 a.row:hover { background: var(--bg); }
 .row.flat { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
@@ -78,10 +78,10 @@ a.row:hover { background: var(--bg); }
 .row.is-urgent { border-left-color: var(--ember); }
 .row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .row-end { font-size: 14px; text-align: right; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .chips:empty { display: none; }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--raised); color: var(--soft); font-size: 14px; font-weight: 700; text-decoration: none; }
-a.chip { padding: 9px 14px; }
+a.chip { display: inline-flex; align-items: center; min-height: 44px; padding: 2px 16px; }
 .chip.red { background: var(--danger-soft); color: var(--danger); }
 .is-danger .chip.red { background: var(--surface); }
 .chip.orange { background: var(--ember-soft); color: var(--ember-text); }

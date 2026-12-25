@@ -5,6 +5,18 @@ Last updated 2026-12-25.
 
 ---
 
+## 0000000. Waiting to go live: the admin (2026-12-25)
+
+What it is and the steps: `docs/ADMIN.md`, on the branch `claude/circles-admin`. It holds everything in 000000 and 00000 below.
+
+**Even if the admin waits, `20261101000000_before_going_live.sql` can't.** Without it, the live database refuses the server's own new tables, and logging in fails. It goes with the `npx supabase db push` of 00000 or 000000.
+
+A later migration on another branch needs a number after `20261101050000`, or `npx supabase db push` refuses it until `--include-all` is added.
+
+**Waiting for Sammy:** trying it with the sample data, the two new lines in `src/content/legal.ts` (who was in the room when a report is sent; what is kept after a pause or closing), and a checked crisis line.
+
+---
+
 ## 000000. Waiting to go live: private messages (2026-12-25)
 
 What it is: `docs/BUILD_NOTES.md` part 27, on the branch `claude/private-messages`. It sits on top of `claude/glow-and-nightly` and holds everything in 00000 below, so if Sammy wants it, **only this branch is merged**. Nothing is live until he says yes.

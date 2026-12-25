@@ -21,7 +21,7 @@ export function afterAct(fn: string, args: Record<string, unknown>, r: ActResult
 
 // The database's own short words for what went wrong. Anything else stays on the server.
 const CODES = ['not_admin', 'need_code', 'not_allowed', 'not_found', 'about_you', 'already_done', 'taken', 'need_note', 'need_rule', 'bad_time', 'bad_act', 'person_gone', 'on_the_team',
-  'closed_already', 'not_host', 'at_risk', 'not_done', 'undone_already', 'cannot_undo', 'check_licence', 'paused', 'changed_since', 'room_is_private', 'is_owner', 'bad_name', 'no_such_nickname', 'voice_down'];
+  'closed_already', 'not_host', 'at_risk', 'not_done', 'undone_already', 'cannot_undo', 'check_licence', 'paused', 'changed_since', 'room_is_private', 'is_owner', 'is_member', 'bad_name', 'no_such_nickname', 'voice_down'];
 export function errorCode(message: string): string {
   return CODES.find((c) => new RegExp(`(^|[^a-z_])${c}($|[^a-z_])`).test(message)) ?? 'failed';
 }
