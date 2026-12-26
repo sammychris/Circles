@@ -1,0 +1,466 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Circles · Together</title><body><aside><div class="mast"><div class="seal">◯◯</div><h1>Circles</h1><p>Come for a game.<br>Stay for the gist.</p></div><details open><summary>Explore the prototype</summary><div id="scenes"></div><small>Interactive concept · Sample members<br>Audio, messages and invitations are simulated. Reset clears your visit.</small></details></aside><div class="viz-dotted-background"><div id="cInvites"></div></div>
+<style>
+#cInvites{max-width:422px;margin:auto;background:#201916;color:#fff6e9;border-radius:30px;overflow:hidden;font:15px/1.4 'Segoe UI',sans-serif;letter-spacing:-.15px}
+#cInvites *{box-sizing:border-box}
+#cInvites main{padding:19px 16px 14px;min-height:560px}
+#cInvites button,#cInvites input{font:inherit;color:inherit;background:transparent;border:0;padding:0;cursor:pointer}
+#cInvites button:hover{filter:brightness(1.2);text-decoration:underline}
+#cInvites svg{vertical-align:middle}
+#cInvites .line,#cInvites nav{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#cInvites .brand{font-size:25px;letter-spacing:-1.2px;font-weight:750}
+#cInvites .btnc,#cInvites .chip{border-radius:24px;font-size:13px;font-weight:600;padding:10px 13px;background:#3a302b;min-height:40px}
+#cInvites .gold{background:#ffca82;color:#37210e}
+#cInvites .support{background:linear-gradient(105deg,#473023,#32261f);border:1px solid #5b3c28;border-radius:17px;width:100%;padding:13px;margin:18px 0 1px;text-align:left;font-weight:600;font-size:14px;color:#ffe1b7}
+#cInvites h2{font:700 21px/1.25 'Segoe UI',sans-serif;letter-spacing:-.6px;margin:19px 0 13px;color:inherit}
+#cInvites .chip{padding:8px 4px;flex:1;min-height:36px}
+#cInvites .sub{font-size:13px;color:#cbbcb1}
+#cInvites .accent{color:#ffca82;font-size:13px;font-weight:600}
+#cInvites article{background:#302621;border:1px solid #41342d;padding:15px;margin-top:11px;border-radius:20px}
+#cInvites strong{display:block;font-size:18px;letter-spacing:-.45px;line-height:1.25;margin:7px 0 13px}
+#cInvites .tag{font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase}
+#cInvites .face{display:inline-block;margin-right:-8px;border:2px solid #302621;border-radius:50%;overflow:hidden}
+#cInvites nav{background:#2b221e;border-top:1px solid #45362e;padding:12px 10px 15px}
+#cInvites nav button{flex:1;color:#c1b3aa;font-size:12px}
+#cInvites nav svg{display:block;margin:0 auto 5px}
+#cInvites .full{display:block;width:100%;margin-top:14px}
+#cInvites .seats{display:grid;grid-template-columns:repeat(3,1fr);gap:24px 6px;text-align:center;margin:32px 0}
+#cInvites input{width:100%;padding:12px;background:#201916;border-radius:12px;margin:10px 0;cursor:text;font-size:16px}
+#cInvites .wave{display:flex;align-items:center;gap:3px;height:16px}
+#cInvites .wave i{width:3px;background:currentColor;border-radius:6px}
+@media(max-width:365px){#cInvites main{padding:14px 10px}#cInvites article{padding:12px}#cInvites .btnc{padding:9px}#cInvites .face{max-width:29px;height:auto}}
+
+body{margin:0;background:radial-gradient(ellipse at top,#4b3328,#120f0e 75%);min-height:100vh;color-scheme:dark;font-family:system-ui}
+aside{text-align:center;color:#e6c9ab;font-size:12px;padding:12px}
+#cInvites{box-shadow:0 20px 70px #0005;overflow:visible}
+#cInvites nav{position:sticky;bottom:0;border-radius:0 0 28px 28px;z-index:3}
+#cInvites .line{flex-wrap:wrap}
+#cInvites .chip{min-width:55px}
+#cInvites button{min-height:40px}
+#cInvites button:focus-visible{outline:2px solid #ffc37b}
+#cInvites .ticket{background:radial-gradient(ellipse at right top,#624033,#352820 70%);border-color:#604537}
+#cInvites .ticket strong{font: bold 23px/1.2 Georgia;margin:15px 0}
+#cInvites .row{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid #ffffff12}
+#cInvites .face{margin-right:-5px}
+#cInvites .seats svg{display:block;margin:0 auto 6px}
+#cInvites .seats button:first-child svg{outline:2px solid #a9e2b4;outline-offset:3px}
+#cInvites select{padding:12px;border-radius:14px;background:#261e1b;color:inherit;width:100%;font:inherit;border:1px solid #624d40;margin:8px 0}
+#cInvites input{border:1px solid #61473b}
+#cInvites label{display:block;margin-top:12px}
+#cInvites .tag{color:#ffca82}
+#cInvites .accent{min-height:32px}
+#cInvites article{overflow-wrap:anywhere}
+#cInvites .full{min-height:44px}
+#cInvites .warn{color:#ffb4a4}
+#cInvites .wave i{animation:pulse .95s ease-in-out infinite alternate}
+@keyframes pulse{to{transform:scaleY(.4)}}
+@media(prefers-reduced-motion:reduce){#cInvites .wave i{animation:none}}
+@media(max-width:445px){#cInvites{border-radius:0;max-width:none}body{background:#201916}aside{padding:6px}}
+
+body{display:flex;align-items:flex-start;justify-content:center;gap:6vw;background:radial-gradient(ellipse at 22% 15%,#412720,transparent 60%),#120f0f;padding:24px 16px}
+aside{width:255px;text-align:left;margin-top:4vh}
+aside h1{font-size:42px;letter-spacing:-2px;color:#fff0dc;margin:4px 0}
+aside p{font:italic 27px/1.18 Georgia;margin:10px 0 36px}
+aside .seal{font:bold 42px/1 system-ui;letter-spacing:-20px;color:#ffca82}
+aside summary{cursor:pointer;font-weight:650;text-transform:uppercase;letter-spacing:2px}
+aside button{background:transparent;border:none;border-bottom:1px solid #ffffff20;color:#fff1df;display:block;padding:12px 0;text-align:left;width:100%;font:15px system-ui;cursor:pointer}
+aside button:hover{color:#ffca82}
+aside small{display:block;margin-top:18px;line-height:1.6;font-size:12px}
+.viz-dotted-background{width:min(100%,422px);min-width:0}
+#cInvites{display:flex;flex-direction:column;height:min(890px,calc(100dvh - 48px));overflow:hidden;outline:1px solid #ffffff1c}
+#cInvites main{min-height:0;overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:#624838 transparent}
+#cInvites nav{position:static;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#cInvites nav .accent{color:#ffca82}
+#cInvites .heading{letter-spacing:-.8px;font-size:23px;margin:0}
+#cInvites .hero{background:radial-gradient(ellipse at 100% 0%,#41372b,transparent 70%),#302621}
+#cInvites .line button{flex-shrink:0}
+#cInvites .chip{flex:1 1 auto;min-height:40px}
+#cInvites article strong{font-size:19px}
+#cInvites .bar{display:flex;align-items:center;gap:9px}
+#cInvites .badge{padding:6px 10px;background:#ffe0b00c;color:#fcd89c;border-radius:20px;font-size:12px}
+#cInvites .note{background:#484232;color:#fff3bc;border-radius:14px;padding:12px;font-size:14px;margin:10px 0}
+#cInvites .circle{position:relative;height:318px;margin:16px auto;background:radial-gradient(circle,#433329 0 31%,#634b38 31.4%,transparent 32%,transparent 53%,#543f32 53.4%, transparent 54%);max-width:350px}
+#cInvites .seat{position:absolute;transform:translate(-50%,-50%);font-size:13px;max-width:77px;overflow-wrap:anywhere}
+#cInvites .seat .face{display:block;margin:0 auto 4px}
+#cInvites .speaker .face{outline:2px solid #95ddb3;outline-offset:3px}
+#cInvites .middle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:99px;text-align:center;font-size:13px;color:#f2d9b5}
+#cInvites .middle .wave{justify-content:center;margin:6px}
+#cInvites .dock{border-top:1px solid #46352f;padding:12px;background:#241c19}
+#cInvites button{overflow-wrap:anywhere;max-width:100%}
+#cInvites .row span{min-width:0;overflow-wrap:anywhere}
+#cInvites .row svg{flex-shrink:0}
+#cInvites .note:empty{display:none}
+#cInvites .ticket strong{font-size:22px}
+#cInvites .support{margin-top:13px}
+#cInvites .sub{line-height:1.5}
+#cInvites .brand{font-weight:700}
+#cInvites select{min-width:0}
+@media(max-width:760px){body{display:block;padding:0;background:#201916}aside{width:auto;margin:0 auto;padding:6px 14px;max-width:420px}aside .mast{display:none}aside summary{font-size:10px;text-align:center;padding:5px}aside details[open]{padding-bottom:14px}.viz-dotted-background{margin:auto}#cInvites{height:calc(100dvh - 36px);border-radius:0;outline:none;box-shadow:none}}
+@media(max-height:520px){#cInvites{height:auto;min-height:480px}#cInvites nav,#cInvites .dock{position:sticky;bottom:0}}
+
+body{background:radial-gradient(ellipse at 24% 16%,#452c24,transparent 59%),#100e0d}
+aside{margin-top:2vh}
+aside h1{font-weight:700;font-size:40px}
+aside p{margin-bottom:25px}
+aside button{padding:10px 0;font-size:14px}
+aside summary{font-size:11px}
+aside button:after{content:'↗';float:right;color:#cc9972}
+#cInvites{background:linear-gradient(180deg,#271e1b,#1e1816 44%);font-family:'Segoe UI',system-ui,sans-serif;letter-spacing:0}
+#cInvites main{padding-top:16px}
+#cInvites .gold{background:#ffae57;color:#2c1808;box-shadow:0 3px 16px #f6973020;font-weight:700}
+#cInvites .accent{color:#ffc589;font-size:14px}
+#cInvites .chip{padding:9px 7px;color:#e9d9cd;background:#342b27;font-size:14px}
+#cInvites .chip.gold{color:#ffcb92;background:#553822;box-shadow:inset 0 0 0 1px #e39f56}
+#cInvites .sub{font-size:13px;color:#cbbeb4}
+#cInvites article{background:#302723;border:1px solid #42352f}
+#cInvites .live{background:radial-gradient(ellipse at right top,var(--wash),transparent 65%),#302723;padding:14px 15px;margin:12px 0 0}
+#cInvites .live strong{font-size:18px;margin:6px 0 12px}
+#cInvites .live .tag{display:flex;align-items:center;gap:6px}
+#cInvites .live .face{margin-right:-9px}
+#cInvites .support{background:radial-gradient(ellipse at left,#452c1b,#30241e);border-color:#4d3424;padding:10px 13px}
+#cInvites .support svg:first-child{fill:#ffb361;color:#ffb361}
+#cInvites .liveDot{display:inline-block;width:8px;height:8px;background:#87d9ae;border-radius:50%;margin:0 9px 3px 0;box-shadow:0 0 0 4px #7be0a612}
+#cInvites .tile{display:flex;gap:12px;align-items:center}
+#cInvites .tile i{display:grid;place-items:center;width:42px;height:42px;border-radius:15px;flex:none;font:22px 'Segoe UI Symbol',sans-serif}
+#cInvites .tile b{display:block;font-weight:600;margin-bottom:2px}
+#cInvites .tile em{font-style:normal;min-width:0}
+#cInvites .row{padding:13px 1px}
+#cInvites h2{font-size:22px;letter-spacing:-.65px}
+#cInvites .ticket{background:radial-gradient(ellipse at right top,#624131,#362920 72%);border-color:#694533}
+#cInvites .ticket strong{border-bottom:1px dashed #76513b;padding-bottom:15px}
+#cInvites .strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:9px;padding:3px}
+#cInvites .strip button{white-space:nowrap;flex:none;font-size:13px}
+#cInvites .mini{background:#483323;color:#ffdbb5;width:100%;padding:13px 18px;display:flex;gap:10px;align-items:center;font-weight:600}
+#cInvites .mini span:last-child{margin-left:auto}
+#cInvites .center{text-align:center;padding:16px 0}
+#cInvites .center svg{color:#ffb258}
+#cInvites .box{padding:16px 0 6px}
+#cInvites .box>label{display:block;font-size:14px;color:#e7d4c3;margin-bottom:9px}
+#cInvites .box .chip{min-height:44px}
+#cInvites .steps{display:flex;gap:6px;margin:15px 0 24px}
+#cInvites .steps i{flex:1;background:#45362d;height:4px;border-radius:12px}
+#cInvites .steps .done{background:#fbb365}
+#cInvites .stamp{font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:12px;background:#44362f;color:#eddacc}
+#cInvites .board{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px auto;max-width:230px;position:relative}
+#cInvites .board div{aspect-ratio:1;display:grid;grid-template-columns:1fr 1fr;place-items:center;border-radius:18px;padding:12px}
+#cInvites .board i{width:20px;height:20px;border-radius:50%;border:3px solid #fff9;background:#26160666}
+#cInvites .dock button{padding:10px 11px;min-height:44px}
+#cInvites .ctaDock{padding:12px 16px 18px;background:#251e1a;border-top:1px solid #ffffff0d}
+#cInvites .ctaDock button{margin:0}
+#cInvites .center .sub{max-width:295px;margin:auto}
+#cInvites .note{margin-top:0}
+#cInvites nav button{font-size:13px}
+#cInvites .quiet{background:radial-gradient(ellipse at top,#483435,#302622 80%)}
+#cInvites .hold{background:#413229;padding:10px;border-radius:12px}
+@media(max-width:360px){#cInvites .live{padding:12px}#cInvites .chip{font-size:13px}#cInvites .accent{font-size:13px}#cInvites .tag{letter-spacing:.5px}#cInvites .bar{gap:4px}#cInvites .btnc{padding:9px 10px}}
+@media(max-width:760px){aside{margin:0 auto;padding:0 15px}aside summary{line-height:26px;padding:5px 0}aside details[open]{background:#201916}aside details[open] #scenes{max-height:48dvh;overflow:auto}#cInvites{height:calc(100dvh - 36px);min-height:0}body{background:#1e1816}}
+#cInvites .boardArt{display:block;width:min(100%,250px);margin:16px auto;border-radius:14px;background:#f9ead8;padding:6px}
+#cInvites .chip[aria-pressed=true]{box-shadow:inset 0 0 0 1px #ffb258}
+#cInvites main:focus{outline:none}
+#cInvites .dock button{padding-inline:9px}
+@media(max-width:365px){#cInvites .dock button{padding-inline:7px;font-size:12px}}
+</style>
+<script>
+(()=>{
+const el=document.getElementById('cInvites')
+const paths={Home:'M3 10L12 3L21 10V21H15V14H9V21H3Z',Plans:'M3 6H21V21H3Z M7 3V8M17 3V8M3 11H21M8 16H11',People:'M3 21Q3 14 9 14T15 21M9 11a4 4 0 1 1 .1 0M16 4Q22 8 16 11M17 15Q21 16 21 21',Me:'M12 12a4.5 4.5 0 1 1 .1 0 M4 21Q4 15 12 15T20 21',heart:'M12 21L3 12C-2 4 8 0 12 7C16 0 26 4 21 12Z',arrow:'M9 5L16 12L9 19',plus:'M12 4V20M4 12H20',mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10Q5 17 12 17T19 10M12 17V21M9 21H15'}
+const icon=(k,n=20)=>'<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
+const face=(i,n=35)=>'<svg class="face" width="'+n+'" height="'+n+'" viewBox="0 0 40 40"><rect width="40" height="40" fill="'+['#ebb4ff','#f8bf68','#8adcca','#fa9988','#8fb5fe','#ffe1a5'][i%6]+'"/><g fill="#302122"><path d="'+['M0 17Q-2 0 20 0T40 17Q29 19 24 9Q20 19 0 17','M0 13Q20 -13 40 14L28 8L23 13L18 8L13 13Z','M3 16L8 4L16 13M24 13L32 4L37 16','M1 17Q-4 3 12 3Q22 -6 30 4Q43 5 39 18L29 10Q20 18 1 17'][i%4]+'"/><ellipse cx="14" cy="21" rx="1.7" ry="2.5"/><ellipse cx="26" cy="21" rx="1.7" ry="2.5"/></g><path d="M15 27Q20 33 25 27" stroke="#302122" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
+
+const tabs=['Home','Plans','People','Me'],cats=['All','Talk','Games','Learn'],games=['Two truths & a lie','Ludo','Whot','Chess','Draughts','Find the Impostor','Mafia'],skills=['Yoruba','Igbo','Hausa','Pidgin','French','English','Public speaking','Coding basics'],names=['Tomi','Zee','Femi','Ivy','Dayo','Kiki','Bola'],colors=['','#a7ceff','#ffca82','#9ce2bf']
+const rooms=[['How was your day, really?',1,4,6,'Just gist'],['Ludo & small talk',2,3,4,'Ludo'],['Teach me a little Yoruba',3,3,6,'Yoruba'],['Who was the best Super Eagle?',1,6,6,'Football'],['Two truths & a lie',2,4,6,games[0]],['My first job in Lagos',1,3,6,'Work'],['French over dinner',3,2,6,'French'],['Whot before bed',2,2,6,'Whot']]
+let plans=[['Would you move abroad if your best friends stayed here?','Tonight · 8 pm',6,'Talk',3],['Finish the lyric','Tonight · 9 pm',6,'Games',2],['Sunday Ludo crew','Every Sunday · 7 pm',4,'Ludo',2]],s={p:'Home',filter:0,plan:0,people:0,level:0,skill:0,nick:'Sunny',sound:true,alerts:true,invites:true},friends=[0,1],blocked=[],saved=[],going=[2],draft={},stack=[],room,chat=[],note='',person=0,game='',vote=-1
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const b=(id,t,c='btnc')=>'<button data-a="'+id+'" class="'+c+'">'+t+'</button>',link=(id,t)=>b(id,t,'accent'),cta=(id,t)=>b(id,t,'btnc gold full'),line=t=>'<div class="line">'+t+'</div>',sub=t=>'<div class="sub">'+t+'</div>',h=t=>'<h2>'+t+'</h2>',card=(t,c='')=>'<article class="'+c+'">'+t+'</article>',row=(id,t)=>b(id,'<span>'+t+'</span>'+icon('arrow',16),'row'),chips=(key,labels)=>line(labels.map((t,i)=>b(key+':'+i,t,'chip '+(s[key]===i?'gold':''))).join('')),title=t=>'<span class="brand">'+t+'</span>',tag=t=>'<span class="tag">'+t+'</span>',avatars=(n,k)=>'<span style="padding-right:6px">'+Array.from({length:Math.min(4,n)},(_,i)=>face((i+k)%7,32)).join('')+'</span>',wave='<span class="wave">'+[6,11,16,9,14,6].map((n,i)=>'<i style="height:'+n+'px;animation-delay:-'+i*.14+'s"></i>').join('')+'</span>'
+const select=(k,arr,val)=>'<select aria-label="'+k+'" data-field="'+k+'">'+arr.map(t=>'<option '+(val===t?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'
+
+Object.assign(paths,{Talk:'M3 4H21V17H10L5 21V17H3Z M8 9H16M8 12H13',Games:'M4 3H20Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 4 3M8 8h.8M15 8h.8M12 12h.8M8 16h.8M15 16h.8',Learn:'M12 6Q6 3 2 5V19Q6 17 12 20Q18 17 22 19V5Q18 3 12 6V20',search:'M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10M16 16L22 22'})
+const moods=['Any','Just talk','Have a laugh','Get advice'],topicList=['Football','Music','Movies','Faith','Relationships','Work','Money','Politics','Tech'],levels=['Beginner','Getting there','Fluent'],days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+const gameInfo=[['◈','Guess which story is made up','3–6'],['⚄','Race your pieces home','2–4'],['♧','The Naija card game','2–6'],['♞','Agree on each move in teams','2–6'],['◉','Talk each move over','2–6'],['◌','Spot who is bluffing','3–6'],['☾','One person narrates the mystery','5–8'],['⇆','Pick a side and say why','2–8'],['✦','Guess together against the clock','2–8']]
+games.push('Would you rather','Quick trivia')
+const learnNotes=['Báwo ni?','Kedu?','Sannu!','How far?','Bonjour!','Hello!','Take the floor for 30 seconds','Explain a loop out loud']
+rooms.push(['Worst first date stories',1,3,6,'Have a laugh'],['How do I ask for a raise?',1,2,6,'Get advice'])
+Object.assign(s,{mood:0,lang:0,quick:0,topic:'',starters:[],pings:[],pending:[],reminders:{},sent:[],days:[],hands:false,customName:'',panelLevel:0})
+let parked=null
+const palette=['#ffa979','#e8a3d8','#a7d8ef','#b9b6ff','#96dbba','#ffc275']
+const tile=(i,g,t,d)=>'<span class="tile"><i style="color:'+palette[i%6]+';background:'+palette[i%6]+'18">'+g+'</i><em><b>'+t+'</b>'+sub(d)+'</em></span>'
+const strip=(id,items,v)=>'<div class="strip">'+items.map((t,i)=>b(id+':'+i,t,'chip '+(v===i?'gold':''))).join('')+'</div>'
+const pickList=(id,items,v)=>line(items.map((t,i)=>b(id+':'+i,t,'chip '+(v===i?'gold':''))).join(''))
+const section=(t,v)=>'<div class="box"><label>'+t+'</label>'+v+'</div>'
+function roomCard(r,i){
+let [t,c,n,m,v]=r
+return '<article class="live" style="--wash:'+colors[c]+'0c">'+line('<span style="color:'+colors[c]+'" class="tag">'+icon(cats[c],15)+cats[c]+' · '+names[i%7]+'</span><span style="color:'+colors[c]+'">'+wave+'</span>')+'<strong>'+esc(t)+'</strong>'+line(avatars(n,i)+sub(n+' of '+m)+b('confirm:'+i,n===m?'Full · Options':'Join muted',n===m?'btnc':'btnc gold'))+'</article>'}
+function ticket(p,i){
+let [t,time,cap,type,n,own]=p,g=going.includes(i)
+return card(line(tag(esc(type))+sub(esc(time)))+'<strong>'+esc(t)+'</strong>'+line(sub((own?'You host':p[6]==='Invite only'?'Reunion':names[i%7]+' hosts')+' · '+(n+Number(g))+' of '+cap)+b(own?'details:'+i:'rsvp:'+i,own?'View plan':g?'✓ Going':'I’m in',g||own?'btnc':'btnc gold'))+(g&&s.alerts&&s.reminders[i]!==false?sub('Reminder 15 minutes before'):' '),'ticket')}
+function start(kind='Talk',when='Now',activity='',aud='Anyone',t=''){
+draft={days:['Sunday'],step:0,kind,when,activity,aud,t,cap:kind==='Games'&&activity==='Ludo'?'4':'6',day:'Sunday',time:'20:00',level:'Beginner',who:[]};to('Create')}
+function to(p){stack.push(s.p);s.p=p}
+function enter(r,own=false){room=r;game=r[1]===2?r[4]:'';chat=[];s.own=own;s.mic=false;vote=-1;stack=[];s.hands=false;s.choice=-1;s.handled=[];s.muted=[];s.outgoing=[];s.more=0;s.track=0;s.moved=false;s.dice=0;s.p='Room';s.form=[];s.panel='';s.words=null;s.stage='guess';s.lost=false;s.messages='';s.question=0;s.reaction='';s.ids=r[5]?r[5].filter(j=>!blocked.includes(j)).slice(0,r[3]-1):participants(r);s.reunion=false;s.offset=0;s.listen=false;s.round=0}
+function createView(){
+let d=draft,k=d.kind,step=d.step||0,g=k==='Games',learn=k==='Learn',acts=g?games:learn?skills:['Just gist','Have a laugh','Get advice',...topicList]
+if(!d.activity)d.activity=acts[0]
+let body=''
+if(step===0)body=h('What’s happening?')+pickList('kind',cats.slice(1),cats.indexOf(k)-1)+
+(g?section('Game',select('activity',acts,d.activity)+sub(gameInfo[games.indexOf(d.activity)][1]+' · '+gameInfo[games.indexOf(d.activity)][2]+' players')):learn?section('Practice topic',select('activity',acts,d.activity)+pickList('levelD',levels,levels.indexOf(d.level))):section('Choose a mood or topic',select('activity',acts,d.activity)))+
+'<label>Room name<input maxlength="40" data-field="t" placeholder="'+esc(d.activity)+'" value="'+esc(d.t)+'"></label>'+sub('Leave blank to use the activity name.')+(d.when==='Now'?row('quickstart','Use defaults · '+d.cap+' seats, '+d.aud.toLowerCase()):'')
+if(step===1)body=h('When should we meet?')+pickList('when',['Now','Later','Weekly'],d.when==='Now'?0:d.when==='Weekly'?2:1)+
+(d.when==='Weekly'?section('Choose one or more days',line(days.map((v,i)=>b('weekday:'+i,v.slice(0,3),'chip '+(d.days.includes(v)?'gold':''))).join('')))+sub('A weekly gathering also creates a group in People.'):d.when==='Now'?card('You’ll open the room muted. Others can join once it opens.'):section('Day',pickList('date',['Tonight','Tomorrow','Pick date'],d.when==='Tonight'?0:d.when==='Tomorrow'?1:2))+(d.when==='Pick date'?'<input aria-label="Date" data-field="date" type="date" value="'+esc(d.date||'')+'">':''))+
+(d.when==='Now'?'':'<label>Start time · local<input type="time" data-field="time" value="'+esc(d.time)+'"></label>'+sub('Guests can enter five minutes early.'))
+if(step===2)body=h('Who’s coming?')+section('Seats including you',pickList('capacity',caps(),caps().indexOf(d.cap)))+section('Who can see the room?',pickList('audience',['Anyone','Invite only'],d.aud==='Anyone'?0:1))+(d.aud==='Anyone'?sub('Visible to everyone in Circles.'):card(sub('Only invited friends can see this room.')+(friends.length?friends.map(i=>row('pick:'+i,face(i,32)+'　'+names[i]+(d.who.includes(i)?'　✓ Selected':''))).join(''):'No mutual friends yet.')))+row('Rules','Room rules')
+return line(tag('Create · '+(step+1)+' of 3')+link('discard','Cancel'))+'<div class="steps">'+[0,1,2].map(i=>'<i class="'+(i<=step?'done':'')+'"></i>').join('')+'</div>'+body}
+function caps(){return draft.kind==='Games'&&draft.activity==='Ludo'?['2','3','4']:draft.activity==='Mafia'?['5','6','7','8']:draft.kind==='Games'&&[games[7],games[8]].includes(draft.activity)?['4','5','6','8']:['4','5','6']}
+const demo=document.getElementById('scenes'), special=['Take a breath together',4,2,4,'Peer support'],quiet=['A private conversation',4,1,2,'One to one']
+const prompts=['Say hello and tell us about your evening.','Describe a meal you love in three sentences.','Ask someone about their favourite place.']
+const cards=[['I grew up in Jos.','I can juggle five oranges.','I’ve never had coffee.'],['My first pet was a goat.','I speak four languages.','I make my own shoes.'],['I once missed my own party.','I can whistle through my fingers.','I collect old radios.']]
+const speaker=()=>room[1]===4?'Ayo':names[s.ids[0]]||'You'
+function participants(r){let i=Math.max(0,rooms.indexOf(r));return names.map((_,j)=>(j+i)%7).filter(j=>!blocked.includes(j)).slice(0,r[2])}
+function available(){return rooms.map((r,i)=>i).filter(i=>!s.quiet&&(!s.filter||rooms[i][1]===s.filter)&&!Array.from({length:rooms[i][2]},(_,j)=>(j+i)%7).some(n=>blocked.includes(n))&&(s.filter!==1||!s.mood||(s.mood===1?!moods.slice(2).includes(rooms[i][4]):rooms[i][4]===moods[s.mood]))&&(!s.search||rooms[i].join(' ').toLowerCase().includes(s.search.toLowerCase())))}
+function home(){
+let list=available()
+return line('<div class="bar"><svg width="33" height="31" viewBox="0 0 34 32" fill="none" stroke="#ffca82" stroke-width="3"><circle cx="12" cy="16" r="9"/><circle cx="21" cy="16" r="9"/></svg>'+title('Circles')+'</div><div class="bar">'+b('Activity','<span aria-label="Activity" role="img"><svg width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4ZM10 20q2 3 4 0"/></svg></span>','')+b('new',icon('plus',16)+' Start a room')+'</div>')+
+b('Support','<span>'+icon('heart')+'　Need someone to talk to?</span>'+icon('arrow',16),'line support')+
+line(h('<span class="liveDot"></span>'+(s.quiet?'Tonight':'Live now'))+(s.quiet?'':link('match','Find me a seat ↗')))+chips('filter',cats)+
+(s.filter===2?row('Games','Pick a game'):s.filter===3?row('Learn','Choose a skill & level'):s.filter===1?strip('mood',moods,s.mood):'')+
+(s.search?line('<span>“'+esc(s.search)+'”</span>'+link('clear','Clear search')):'')+
+(list.length?list.slice(0,s.all?99:3).map(i=>roomCard(rooms[i],i)).join(''):card('<strong>'+(s.quiet?'It’s a quiet evening.':'No matching rooms yet')+'</strong>'+sub('You can wait for an alert or plan a time with friends.')+cta('notify',s.notify?'✓ Seat alert on · Turn off':'Tell me when a room opens')+row('schedule','Schedule a conversation')+row('People','Invite a friend'),'quiet'))+line(link('Search',icon('search',16)+' Search rooms')+(list.length>3?link('all',s.all?'Show fewer':'All '+list.length+' rooms →'):''))+line(h('Starting soon')+link('Plans','All plans →'))+ticket(plans[0],0)+row('Starters','Conversation starters'+sub('Suggest a topic for tonight'))+row('HelpNow','Need urgent help?')}
+function plansPage(){
+let list=plans.map((_,i)=>i).filter(i=>!plans[i][7]).filter(i=>s.plan===1?going.includes(i)||plans[i][5]:s.plan===2?plans[i][1].startsWith('Every'):(plans[i][6]!=='Invite only'&&!plans[i][7]))
+return line(title('Plans')+b('schedule','＋ Invite people'))+'<p>'+sub('Local time · Rooms open five minutes early')+'</p>'+chips('plan',['Discover','My plans','Weekly'])+(list.length?list.map(i=>ticket(plans[i],i)).join(''):card('No plans yet.'+row('discover','Look for an invitation')))+row('Starters','Conversation starters')+row('weekly','Start a weekly group')}
+function availableAll(i){return !s.quiet&&!Array.from({length:rooms[i][2]},(_,j)=>(j+i)%7).some(n=>blocked.includes(n))}
+function preview(){
+let d=draft
+return h('Ready to host?')+card(tag(esc(d.kind))+'<strong>'+esc(d.t||d.activity)+'</strong>'+sub(esc(d.activity)+(d.kind==='Learn'?' · '+d.level:''))+'<p>'+timeText()+'</p>'+sub(d.cap+' seats · '+d.aud)+(d.aud==='Invite only'?'<p>'+d.who.map(i=>names[i]).join(', ')+'</p>':''),'ticket')+cta('host',d.when==='Now'?'Open room muted':'Save invitation')+row('back','Edit details')+sub('Only a simulation. Nobody will be contacted.')}
+function timeText(){return (draft.when==='Weekly'?'Every '+draft.days.map(d=>d.slice(0,3)).join(', '):draft.when==='Pick date'?draft.date:draft.when)+(draft.when==='Now'?'':' · '+esc(draft.time))}
+function support(){
+let off=s.quiet||s.ayoBlocked
+return '<div class="center">'+icon('heart',40)+h('Someone to talk to')+sub('Come as you are. You’re welcome to just listen.')+'</div>'+b('HelpNow','In crisis? Get help now','btnc full')+card(tag('Free group · Trained host')+'<strong>'+(off?'No live group right now':'Take a breath together')+'</strong>'+sub(off?'We can send a discreet alert.':'Ayo · 2 of 4 · Join with your mic off')+(off?cta('supportAlert',s.supportAlert?'✓ Alert set · Undo':'Notify me privately'):cta('peer','Listen muted')))+card(tag('Private · One to one')+'<strong>A quiet conversation</strong>'+sub('A trained peer listener offers company. Professional care is separate.')+(off?sub('No listeners are free right now.') :row('private','Meet a listener'))+row('Professional','Verified professionals'))+section('Your privacy',sub('Friends cannot see this visit. No social invitations, games or reunion prompts here.'))+row('HostInfo','Become a listener')}
+function me(){
+return title('Me')+card(line('<div>'+face(s.avatar??5,52)+'　 '+esc(s.nick)+'</div>'+b('Edit','Edit'))+sub('Only your nickname and avatar are public.'))+row('HostInfo',tile(0,icon('heart'),'Become a listener','Training and host review'))+h('Preferences')+row('Notifications','Notifications')+toggle('sound','Game sounds')+toggle('visible','Show friends when I’m in public rooms')+h('Privacy & safety')+row('Blocked','Blocked people · '+(blocked.length+Number(!!s.ayoBlocked)))+row('Rules','Room rules')+row('HelpNow','Urgent help')+row('Help','Help & privacy')+row('Account','Account settings')+row('Terms','Terms & privacy')+row('Welcome','Sign out of demo')}
+const toggle=(key,t)=>b('toggle:'+key,'<span>'+t+'</span><span class="badge">'+(s[key]?'On':'Off')+'</span>','row')
+function seats(){
+let total=room[3],arr=[...s.ids,'me']
+return '<div class="circle"><div class="middle">'+(s.lost?'Reconnecting…':s.ids.length?s.muted.includes(s.ids[0])?'Listening together':wave+esc(speaker())+' speaking':'Waiting for company')+'</div>'+Array.from({length:total},(_,i)=>{
+let id=arr[i],mine=id==='me',open=id===undefined,a=i*2*Math.PI/total,txt=open?'Open':mine?'You':room[1]===4&&i===0?'Ayo':names[id],style='left:'+(50+38*Math.sin(a))+'%;top:'+(50-38*Math.cos(a))+'%'
+return '<button class="seat '+(!i&&!mine&&!s.lost?'speaker':'')+'" style="'+style+'" '+(mine?'disabled':open?(room[1]===4?'disabled':'data-a="Invite"'):'data-a="person:'+id+'"')+'>'+(open?'<span class="sub">○<br></span>':face(mine?s.avatar??5:id,total>6?43:52))+txt+'</button>'}).join('')+'</div>'}
+function play(){
+if(game!==games[0])return sideGame()
+let j=s.round%3
+if(s.stage==='write')return card(tag('Your turn')+h('Which one is a lie?')+sub('Write two truths and a lie. Only you see your choice.')+[0,1,2].map(k=>'<input maxlength="85" aria-label="Statement '+(k+1)+'" placeholder="Statement '+(k+1)+'" id="q'+k+'" value="'+esc(s.form?.[k]||'')+'">').join('')+'<label>My lie<select id="lie"><option>1</option><option>2</option><option>3</option></select></label>'+cta('tell','Let the room vote')+row('next','Pass my turn'))
+if(s.stage==='votes')return card(tag('Room vote')+h('Everyone has voted')+s.words.map((w,k)=>rowText(esc(w),(Math.floor(s.ids.length/3)+(k<s.ids.length%3?1:0))+' votes')).join('')+cta('reveal','Reveal my lie')+sub('Simulated votes'))
+if(s.stage==='result')return card(tag('Round complete')+h(s.words?'Your lie was…':s.listen?'The lie was…':vote===[1,2,0][j]?'You got it!':'The lie was…')+'<p>'+esc(s.words?s.words[s.lie]:cards[j][[1,2,0][j]])+'</p>'+cta('write','Take a turn')+row('next','Another speaker')+row('endgame','Back to gist')+row('reunion',s.reunion?'✓ Reunion saved':'Same time tomorrow?'))
+return card(tag('Two truths & a lie')+h('Which one is '+esc(speaker())+'’s lie?')+cards[j].map((t,k)=>b('vote:'+k,(k+1)+'　'+t,'btnc full '+(vote===k?'gold':''))).join('')+(vote>=0?cta('reveal','Lock my vote'):'')+row('watch','Spectate this round')+row('endgame','Back to gist'))}
+function rowText(t,v){return '<p>'+line('<span>'+t+'</span>'+sub(v))+'</p>'}
+function ludoBoard(){
+let shades=['#ef9a8d','#65c69c','#83abe2','#f8bf60'],art=''
+for(let y=0;y<15;y++)for(let x=0;x<15;x++){
+let k=(x===7&&y>0&&y<7)||(x===8&&y===1)?1:(y===7&&x>7&&x<14)||(y===8&&x===13)?2:(x===7&&y>7&&y<14)||(x===6&&y===13)?3:(y===7&&x>0&&x<7)||(y===6&&x===1)?0:-1
+art+='<rect x="'+(x*10)+'" y="'+(y*10)+'" width="10" height="10" fill="'+(shades[k]||'#fff6e7')+'" stroke="#8b7051" stroke-width=".35"/>'}
+for(let k=0;k<4;k++){
+art+='<g transform="rotate('+k*90+' 75 75)"><rect width="60" height="60" fill="'+shades[k]+'"/><rect x="9" y="9" width="42" height="42" rx="6" fill="#fff5e5"/><path d="M60 60L75 75L60 90Z" fill="'+shades[k]+'"/>'
+for(let j=0;j<4;j++)art+='<circle cx="'+(20+20*(j%2))+'" cy="'+(20+20*Math.floor(j/2))+'" r="6.6" fill="'+(k===0&&j===0&&s.moved?'#efe1cd':shades[k])+'" stroke="#473b342e"/>'
+art+='</g>'}
+if(s.moved)art+='<circle cx="'+(15+10*s.track)+'" cy="65" r="4" fill="#ad3536" stroke="#fff"/>'
+return '<svg class="boardArt" role="img" aria-label="Sample Ludo turn" viewBox="0 0 150 150">'+art+'</svg>'}
+function sideGame(){
+let idx=games.indexOf(game),ludo=idx===1,rather=idx===7,trivia=idx===8
+let activity=ludo?ludoBoard()+sub(s.dice?'You rolled '+s.dice+(s.dice===6?' · Choose a piece':' · Move along the path'):s.track?'Turn complete · Try again':'Your turn · Roll a six to enter')+cta(s.dice?'movePiece':'roll',s.dice?(s.moved?'Move '+s.dice+' spaces':'Bring a piece out'):s.track?'Reset the turn':'Roll the die'):rather||trivia?h(trivia?'Which planet has the shortest day?':'Which would you choose?')+(trivia?['Mars','Jupiter','Venus']:['A week with no phone','A month with no music']).map((t,i)=>b('choice:'+i,t,'btnc full '+(s.choice===i?'gold':''))).join('')+(s.choice>=0?card(trivia?(s.choice===1?'Correct! Jupiter spins once in about ten hours.':'It’s Jupiter.'): 'What made you choose that? Give someone else a turn.'):''):card(tag('At the table')+'<strong>'+gameInfo[idx][1]+'</strong>'+avatars(s.ids.length,0)+sub(gameInfo[idx][2]+' players · Lobby preview')+row('truth','Play Two truths & a lie'))
+return card(line(tag(esc(game))+'<span class="stamp">Table preview</span>')+activity+row('addgame','Choose another game')+row('endgame','Back to gist'))}
+function inRoom(){
+let safe=room[1]===4,learn=room[1]===3
+return line(link('min','⌄ Minimise')+tag(safe?'Private':s.own?'Hosting':cats[room[1]]+' · Live')+link('More','Room info •••'))+h(esc(room[0]))+
+(s.lost?card('Connection interrupted. Your mic is muted.'+cta('recover','Reconnect')):game&&s.ids.length?line(avatars(s.ids.length,0)+sub((s.ids.length+1)+' here · '+esc(speaker())+' speaking'))+play()+row('roster','People & safety'):seats()+
+(!s.ids.length?card('Waiting for company · You’re muted.'+cta('guests','Simulate guests arriving')):'')+
+(safe?sub('Peer listening · Leave at any time')+row('HelpNow','Urgent help'):learn?card(tag(esc(room[4])+' · '+levels[s.level])+'<strong>'+prompts[s.question%3]+'</strong>'+link('question','Next prompt →')):row('Table',tile(0,icon('Games'),'Table','Play a game or start a conversation')))+
+(s.own?row('roster','Manage seats'):'')+row('Safety','Safety & reporting'))}
+function gameList(p){
+return h(p==='Games'?'Let’s play':'Add a game')+sub('Games are the excuse. Talking is the fun.')+(p==='Games'?cta('playnow','Play now')+'<div class="center">'+sub('Preview an available game before joining')+'</div>':'')+games.map((g,j)=>row('game:'+j,tile(j,gameInfo[j][0],g,gameInfo[j][1]+' · '+gameInfo[j][2]))).join('')+(room?'':row('startGames','Host a game room'))}
+function learnPage(){
+return h('Learn together')+sub('Practise out loud with people at your level.')+section('What would you like to practise?',pickList('lang',['Nigerian languages','Other languages','Skills'],s.lang))+skills.map((v,i)=>[0,0,0,0,1,1,2,2][i]===s.lang?row('skill:'+i,tile(i,icon('Learn'),v,learnNotes[i])):'').join('')}
+function peoplePage(){
+let groups=plans.map((p,i)=>!p[7]&&p[1].startsWith('Every')&&(going.includes(i)||p[5])?row('group:'+i,tile(i,icon('People'),esc(p[0]),esc(p[1]))):'').join('')
+return line(title('People')+b('weekly','＋ New group'))+'<br>'+chips('people',['Friends','Groups'])+(s.people===0?section('Mutual friends',sub('Only people who saved you back appear here.'))+(friends.length?friends.map(i=>row('friend:'+i,'<span class="tile">'+face(i,48)+'<em><b>'+names[i]+'</b>'+sub(i<2&&availableAll(i)?'● '+rooms[i][0]:'Plan a catch-up')+'</em></span>')).join(''):card('After a conversation, save someone you clicked with.'))+row('Home','Find a conversation'): (groups||card('Start a group to meet at the same time each week.'))+row('browseWeekly','Explore weekly groups'))}
+function view(){
+let p=s.p,i=s.index,t=plans[i],n=names[person],safe=room?.[1]===4
+switch(p){
+case 'Home':return home()
+case 'Plans':return plansPage()
+case 'People':return peoplePage()
+case 'Me':return me()
+case 'Room':return inRoom()
+case 'Create':return createView()
+case 'Preview':return preview()
+case 'Support':return support()
+case 'Search':return h('Find a room')+'<input id="query" maxlength="55" placeholder="Try football, Whot or Yoruba" aria-label="Room topic">'+cta('find','Search live rooms')+row('match','Find me a seat')
+case 'Moods':return h('What sounds good?')+['Just gist','Football','Work'].map(v=>row('topic:'+v,v)).join('')+row('new','Start your own conversation')
+case 'No seats':return h('No open seats')+cta('notify',s.notify?'✓ Alert on · Turn off':'Notify me when a seat opens')+row('back','Try something else');case 'Full':return h('This room is full')+card('<strong>'+rooms[i][0]+'</strong>'+sub('All seats are taken.')+cta('similar','Find a similar room')+row('notify',s.notify?'Turn off alert':'Tell me when a seat opens'))
+case 'Activity':return h('Activity')+(s.notify?card('A seat alert is active.'+row('notify','Turn off')):'')+row('mine','Your upcoming rooms · '+plans.filter((p,i)=>going.includes(i)||p[5]).length)+row('People','Friends & weekly groups')+row('Notifications','Manage alerts')
+case 'Games':case 'Game picker':return gameList(p)
+case 'Game':return h(games[s.g])+card(tile(s.g,gameInfo[s.g][0],gameInfo[s.g][1],gameInfo[s.g][2]+' players'))+cta('quickgame','Find an open seat')+row('hostgame','Host this game')
+case 'Learn':return learnPage()
+case 'Level':return h(skills[s.skill])+sub('Choose a comfortable starting point.')+chips('level',['Beginner','Getting there','Fluent'])+card('First prompt'+h(prompts[s.level]))+cta('practice','Find a practice room')+row('hostlearn','Host a practice group')
+case 'Details':return h(esc(t[0]))+card(tag(esc(t[3]))+'<p>'+esc(t[1])+'</p>'+sub(t[2]+' seats · '+esc(t[6]||'Anyone'))+(t[5]?sub('You host'):t[6]==='Invite only'?sub('Waiting for others to opt in. No one is added automatically.'):'')+(t[1].startsWith('Every')?row('group:'+i,'See group'):'')+(s.alerts?row('reminder',s.reminders[i]===false?'Set 15-minute reminder':'✓ Reminder on · Turn off'):row('Notifications','Reminders off · Settings'))+cta('begin','Preview when live')+(t[5]?row('cancel','Cancel this plan'):row('release','Release my seat')))
+case 'Group':return h(esc(t[0]))+sub(esc(t[1]))+card(avatars(t[5]?1:3,0)+'<p>'+(t[5]?'You host · '+(t[8]||[]).map(k=>names[k]).join(', '):'Tomi, Zee and you')+'</p>'+row('details:'+i,'Next gathering')+row('begin','Preview group room'))
+case 'Friend':return card(face(person,66)+h(n)+sub('Mutual friends')+(person<2&&availableAll(person)?row('join:'+person,'See '+n+'’s public room'):'')+cta('invite','Plan a private room')+row('block','Block '+n))
+case 'Chat':return h('Room chat')+sub('Messages disappear when you leave.')+card((s.ids.length?'<b>'+esc(speaker())+'</b><p>Glad you’re here. Listening is welcome.</p>':'')+chat.map(c=>'<b>You</b><p>'+esc(c)+'</p>').join(''))+'<input id="message" maxlength="220" placeholder="Write a message" aria-label="Message">'+cta('send','Send in demo')
+case 'Roster':return h('In this room')+s.ids.map((j,k)=>row('person:'+j,face(j)+'　'+(safe&&!k?'Ayo':names[j]))).join('')+sub('Tap a person for safety options.')
+case 'Person':return h(safe?'Room member':n)+(safe?'':friends.includes(person)?sub('Already friends'):row('savefriend',saved.includes(person)?'✓ Saved privately':'Save privately'))+(s.own?row('muteGuest',s.muted.includes(person)?'Unmute for everyone':'Mute for everyone')+row('remove','Remove from room'):'')+row('report','Report privately')+row('block','Block and leave')
+case 'Report':return h('Report privately')+sub('Demo only. No report will be sent.')+['Harassment','Spam','Concern for safety','Something else'].map(t=>row('reported',t)).join('')
+case 'Safety':return h('Room safety')+row('roster','Select someone to block or report')+row('Rules','Room rules')+row('HelpNow','Urgent help')
+case 'After':return '<div class="center">'+avatars(s.ids.length,0)+h('Thanks for being here')+sub(esc(room[0]))+'</div>'+sub('Save someone privately. Only mutual choices turn into friends.')+s.ids.filter(j=>!friends.includes(j)).map(j=>row('save:'+j,face(j)+'　 '+names[j]+'　'+(saved.includes(j)?'✓ Saved':'Save'))).join('')+card('<strong>Same time tomorrow?</strong>'+sub('Only people who opt in will meet again.')+cta('reunion',s.reunion?'View saved reunion':'Save a seat · Tomorrow at 8 pm'))+row('Home','Done')
+case 'Edit':return h('Your look')+line([0,1,2,3,4,5].map(j=>b('avatar:'+j,'<span aria-label="Avatar '+(j+1)+'">'+face(j,39)+'</span>',(s.avatar??5)===j?'gold btnc':'')).join(''))+'<label>Nickname<input maxlength="16" id="nick" value="'+esc(s.tmp??s.nick)+'"></label>'+cta('profile','Save profile')
+case 'Notifications':return h('Notifications')+toggle('invites','Friend invitations')+toggle('alerts','Reminders · 15 minutes before')+sub('The notification preview never names a support room.')
+case 'Blocked':return h('Blocked people')+(s.ayoBlocked?row('unAyo','Ayo · Unblock'):'')+(blocked.length?blocked.map(j=>row('undo:'+j,names[j]+' · Unblock')).join(''):s.ayoBlocked?'':sub('No blocked people. Select a seat to block someone.'))
+case 'Welcome':return title('Circles')+card(avatars(4,0)+h('A little company for the evening.')+'<p>Small voice rooms. No cameras. No follower counts.</p>'+sub('18+ · Choose a nickname. You always enter muted.')+cta('Edit','Choose my look')+row('Home','Explore as a guest')+row('Rules','Room rules'),'ticket')
+case 'Account':return h('Account settings')+sub('Demo only. No personal credentials are collected.')+row('Edit','Nickname & appearance')+row('Email','Recovery email')+row('Password','Change password')+row('Manage','Manage account')+row('Help','Privacy & help')+row('Welcome','Sign out of demo')
+case 'Email':return h('Recovery email')+card(sub('Example address · Private')+'<strong>sunny@example.com</strong>'+cta('demoVerify',s.verified?'✓ Verified in demo':'Preview email verification'))
+case 'Password':return h('Change password')+card('Confirm your identity before setting a new password.'+sub('No real credentials needed.')+cta('demoPassword','Simulate secure reset'))
+case 'Manage':return h('Manage account')+card('Your profile, friends, plans and preferences are only stored during this demo visit.')+row('ResetConfirm','Clear demo data')
+case 'ResetConfirm':return h('Reset the preview?')+sub('This clears local demo changes only.')+cta('reset','Reset demo')+row('back','Cancel')
+case 'Terms':return h('Terms & privacy')+card('For adults 18 and over. Use a nickname, respect other people’s privacy and never record a conversation.')+row('Rules','Community rules')+row('Help','How privacy works')
+case 'Starters':return h('Conversation starters')+sub('Leave a question for tonight. Starters disappear after 24 hours. Scheduled rooms keep their own date.')+'<input id="starter" aria-label="Starter" maxlength="80" placeholder="Who wants to talk football?">'+cta('post','Add a starter')+s.starters.concat(['What would you do with a free Saturday?','Who’s watching the match tonight?']).map((v,k)=>card(tag(k<s.starters.length?'You · 24 hours':'Tonight')+'<strong>'+esc(v)+'</strong>'+line(b('starterNow:'+k,'Talk now')+b('starterLater:'+k,'Plan a time','btnc gold')))).join('')
+case 'Seat':return h('A seat for you')+card(tag(cats[rooms[i][1]]+' · '+names[i%7])+'<strong>'+rooms[i][0]+'</strong>'+line(avatars(rooms[i][2],i)+sub(rooms[i][2]+' of '+rooms[i][3]))+'<p>'+sub('Joining as '+esc(s.nick)+' · Microphone off')+'</p>'+cta('confirm:'+i,'Join muted')+row('back','Keep browsing'))
+case 'More':return h(esc(room[0]))+sub((s.ids.length+1)+' of '+room[3]+' seats')+row('roster','People here')+(safe?'':row('Invite','Invite friends'))+row('Rules','Room rules')+row('Safety','Report or block')
+case 'Invite':return h('Invite friends')+sub('Demo only. No messages will be sent.')+ (friends.filter(k=>!s.ids.includes(k)).map(k=>row('guest:'+k,face(k)+'　'+names[k]+(s.outgoing.includes(k)?' · Invited':' · Invite'))).join('')||card('All of your available friends are here.'))
+case 'Table':return h('At the table')+card(tag('Conversation card')+'<strong>'+['What’s the funniest thing that happened today?','Who taught you something you still use?','What would you cook for everyone here?'][s.more%3]+'</strong>'+link('prompt','Another question →'))+cta('addgame','Add a game')+row('Room','Return to the circle')
+case 'Resume':return h('You’re already in a room')+sub('Leave your current room before joining another.')+cta('resume','Return to room')+row('back','Keep browsing')
+case 'Training':return h('Listener training')+card('A guest asks for advice. What would you do first?'+row('coach','Ask whether they want advice or someone to listen')+row('retry','Tell them what I would do'))
+case 'Review':return h('Host review')+card('Listen without judging. Keep conversations private. Use the safety tools when needed.'+cta('reviewed','Preview application review'))+sub('No application is submitted.')
+case 'Help':return h('Help & privacy')+card('<b>What do people see?</b><p>Your nickname and illustration. Both people have to save each other to connect.</p><b>What happens to my mic?</b><p>It starts muted. This preview never records you.</p>')+row('Rules','Room rules')+row('Blocked','Blocked people')+row('Support','Find a listener')
+case 'Rules':return h('Room rules')+card('Make space for everyone. Listening is welcome. Respect nicknames and keep personal details private. No harassment, recording or selling.')+row('back','Got it')
+case 'HelpNow':return h('Urgent help')+card('This prototype cannot connect you to emergency care. If you’re in immediate danger, contact local emergency services now.')+row('back','Go back')
+case 'Professional':return h('Professional support')+card('No verified professionals are available in this demo. Peer listeners are separate from licensed care.')+row('back','Back to listening options')
+case 'HostInfo':return h('Become a listener')+card('A listener completes training and a safety review before hosting. Professional services require separate credential checks.')+row('Rules','Read room rules')+cta('Training','Preview listener training')
+case 'Private':return h('Listen one to one')+card('Ayo · Sample peer listener'+sub('A quiet space to talk. No invitations, contact sharing or friend suggestions.')+cta('solo','Enter muted'))
+}}
+const main=()=>el.querySelector('main')
+function render(top=true){
+let old=main()?.scrollTop||0,p=s.p,inside=!!room&&p!=='After',tab=tabs.includes(p),page=view()
+let mini=parked?b('resume',wave+'<span>'+(parked.room[1]===4?'Private room':esc(parked.room[0]))+'</span><span>Return ↑</span>','mini'):''
+let nav='<nav>'+tabs.map(t=>b(t,icon(t)+'<span>'+t+'</span>',p===t?'accent':'')).join('')+'</nav>'
+let dock=inside?'<div class="dock">'+line(b('mic',icon('mic',16)+(s.mic?' Mute':' Unmute'),s.mic?'btnc gold':'btnc')+b('hand',s.hands?'Hand up ✓':'Raise hand',s.hands?'btnc gold':'btnc')+b(p==='Chat'?'back':'Chat',p==='Chat'?'Back':'Chat')+b('leave','Leave','btnc warn'))+'</div>':''
+let foot=inside?dock:p==='Create'?'<div class="ctaDock">'+cta('forward',draft.step===2?'Preview invitation':'Continue →')+'</div>':p==='Welcome'?'':mini+nav
+el.innerHTML='<main tabindex="-1">'+(!tab&&p!=='Room'&&p!=='After'&&p!=='Welcome'?link('back','← Back'):'')+'<div class="note" role="status">'+esc(note)+'</div>'+page+'</main>'+foot
+el.querySelectorAll('.chip').forEach(k=>k.setAttribute('aria-pressed',k.classList.contains('gold')));note='';main().scrollTop=top?0:old
+demo.innerHTML=(inside?b('loss',s.lost?'Restore connection':'Simulate lost connection')+b('Room','Back to room'):parked?b('resume','Return to room'):b('fresh','First visit')+b('normal','Busy evening')+b('empty','Quiet evening')+b('full','Full room')+b('testgame','Play a round')+b('testweekly','Host a weekly game')+b('Support','Private support')+b('Starters','Conversation starters'))+b('reset','Reset demo')}
+function root(p){stack=[];s.p=p;room=null;game='';chat=[]}
+function back(){s.p=stack.pop()||(room?'Room':'Home')}
+function saveFriend(j){if(!saved.includes(j))saved.push(j);if(j===2&&!friends.includes(j)){friends.push(j);note='Femi saved you too. You’re now friends.'}else note='Saved privately. You’ll connect if you both choose to.'}
+function match(filter=s.filter,activity=''){
+let list=available().filter(i=>(!filter||rooms[i][1]===filter)&&rooms[i][2]<rooms[i][3]&&(!activity||rooms[i][4]===activity))
+let j=list.find(i=>participants(rooms[i]).some(k=>friends.includes(k)))??list[0]
+if(j===undefined){note='No matching seat right now. Try hosting or set an alert.';to('No seats')}
+else {s.index=j;to('Seat')}}
+
+function act(id){
+let [a,x]=id.split(':'),j=Number(x),p=s.p,top=true
+if(parked&&['confirm','solo','peer','begin','host','testgame','fresh','Welcome','new','schedule','weekly','invite','hostgame','hostlearn','starterNow','starterLater'].includes(a)){to('Resume');render();return}if(tabs.includes(a)){root(a);if(a==='Plans')s.plan=0}
+else if(['people','filter','plan','level'].includes(a)){s[a]=j;if(a==='filter'){s.search='';s.all=false}top=false}
+else switch(a){
+case 'kind':draft.kind=cats[j+1];draft.activity='';draft.cap='6';break
+case 'when':draft.when=['Now','Tonight','Weekly'][j];break
+case 'date':draft.when=['Tonight','Tomorrow','Pick date'][j];break
+case 'weekday':draft.days=draft.days.includes(days[j])?draft.days.filter(v=>v!==days[j]):draft.days.concat(days[j]);top=false;break
+case 'capacity':draft.cap=caps()[j];break
+case 'audience':draft.aud=['Anyone','Invite only'][j];break
+case 'levelD':draft.level=levels[j];break
+case 'discard':back();break
+case 'forward':if(draft.step===1&&((draft.when==='Weekly'&&!draft.days.length)||(draft.when==='Pick date'&&!draft.date)||(!draft.time&&draft.when!=='Now'))){note='Choose a day and start time.';break}if(draft.step<2){draft.step++;break}return act('preview')
+case 'quickstart':draft.when='Now';return act('preview')
+case 'mood':s.mood=j;s.all=false;top=false;break
+case 'lang':s.lang=j;break
+case 'playnow':s.filter=0;s.search='';match(2);break
+case 'startGames':start('Games');break
+case 'hand':if(!s.lost){s.hands=!s.hands;note=s.hands?'Hand raised. You’re in the queue.':'Hand lowered.'}else note='Reconnect first.';break
+case 'guest':if(!s.outgoing.includes(j)){s.outgoing.push(j);note='Invitation simulated.'}else note='Already invited.';break
+case 'min':parked={room,game,chat,vote,data:{}};for(let k of ['ids','stage','round','form','own','words','outgoing','hands','question','listen','reunion','more','dice','moved','track','lost','choice','lie','level','muted'])parked.data[k]=s[k];s.mic=false;root('Home');note='Room minimised. Your mic is off.';break
+case 'resume':room=parked.room;chat=parked.chat;vote=parked.vote;game=parked.game;Object.assign(s,parked.data);s.ids=s.ids.filter(k=>!blocked.includes(k));parked=null;stack=[];s.p='Room';break
+case 'roll':if(s.track){s.track=0;s.moved=false}else s.dice=s.moved?3:6;break
+case 'movePiece':s.track=s.moved?3:0;s.moved=true;s.dice=0;break
+case 'choice':s.choice=j;break
+case 'prompt':s.more++;break
+case 'post':{let v=el.querySelector('#starter').value.trim();if(v){s.starters.unshift(v);note='Starter added to this demo.'}else note='Type a short question first.';break}
+case 'starterNow':case 'starterLater':start('Talk',a==='starterNow'?'Now':'Tonight','Just gist','Anyone',(s.starters.concat(['What would you do with a free Saturday?','Who’s watching the match tonight?'])[j]).slice(0,40));break
+case 'demoVerify':s.verified=true;break
+case 'demoPassword':note='Reset preview complete. No account changes.';break
+case 'retry':note='Try listening first and asking what they need.';break
+case 'coach':to('Review');break
+case 'reviewed':back();back();note='Application preview · Pending review.';break
+case 'reminder':s.reminders[s.index]=s.reminders[s.index]===false;break
+case 'fresh':root('Welcome');break
+case 'full':s.index=3;root('Full');break
+case 'normal':case 'empty':s.quiet=a==='empty';s.filter=0;s.mood=0;s.search='';root('Home');break
+case 'testgame':enter(rooms[4]);break
+case 'testweekly':root('Home');start('Games','Weekly',games[0]);break
+case 'reset':location.reload();return
+case 'match':match();break
+case 'similar':s.filter=0;s.search='';match(rooms[s.index][1]);break
+case 'notify':case 'supportAlert':s[a]=!s[a];note=s[a]?'Alert saved in the demo.':'Alert removed.';break
+case 'all':s.all=!s.all;top=false;break
+case 'clear':s.search='';break
+case 'topic':case 'find':s.search=x||el.querySelector('#query').value.trim();s.filter=0;root('Home');break
+case 'join':s.index=j;to(rooms[j][2]>=rooms[j][3]?'Full':'Seat');break
+case 'confirm':if(rooms[j][2]>=rooms[j][3]){s.index=j;to('Full')}else {enter(rooms[j]);if(room[1]===3)s.question=s.level}break
+case 'peer':enter(special);break
+case 'private':to('Private');break
+case 'solo':enter(quiet);break
+case 'new':case 'schedule':case 'weekly':case 'invite':start(a==='new'?cats[s.filter]||'Talk':'Talk',a==='new'?'Now':a==='weekly'?'Weekly':'Tonight','',a==='invite'?'Invite only':'Anyone');if(draft.kind==='All')draft.kind='Talk';if(a==='invite')draft.who=[person];break
+case 'pick':draft.who=draft.who.includes(j)?draft.who.filter(i=>i!==j):draft.who.concat(j);top=false;break
+case 'preview':if(draft.aud==='Invite only'&&draft.who.length>=Number(draft.cap))note='Choose fewer friends or add seats.';else if(!draft.time&&draft.when!=='Now')note='Choose a time.';else if(draft.aud==='Invite only'&&!draft.who.length)note='Choose a friend first.';else to('Preview');break
+case 'host':{
+let d=draft,t=d.t.trim()||d.activity
+if(d.when==='Now')enter([t,cats.indexOf(d.kind),0,+d.cap,d.activity,null,d.aud==='Invite only'?d.who:[]],true)
+else {plans.push([t,timeText(),+d.cap,d.activity,1,true,d.aud,false,d.aud==='Invite only'?d.who:[],d.kind]);s.plan=1;root('Plans');note='Plan saved.'+(d.when==='Weekly'?' Group added to People.':'')}break}
+case 'discover':s.plan=0;break
+case 'mine':s.plan=1;root('Plans');break
+case 'browseWeekly':s.plan=2;root('Plans');break
+case 'rsvp':if(going.includes(j)){s.index=j;to('Details')}else{going.push(j);note='Seat saved in My plans.'}break
+case 'details':case 'group':s.index=j;to(a==='group'?'Group':'Details');break
+case 'begin':{let [t,,cap,v,n,own,,,,kind]=plans[s.index];enter([t,cats.includes(kind)?cats.indexOf(kind):games.includes(v)?2:1,Math.min(own?n-1:n,cap-1),cap,v,plans[s.index][10],plans[s.index][8]],own);break}
+case 'cancel':case 'release':going=going.filter(k=>k!==s.index);if(a==='cancel')plans[s.index][7]=true;root('Plans');s.plan=1;note='Your plans are updated.';break
+case 'friend':person=j;to('Friend');break
+case 'avatar':s.tmp=el.querySelector('#nick').value;s.avatar=j;break
+case 'profile':s.nick=el.querySelector('#nick').value.trim()||s.nick;delete s.tmp;root(stack.includes('Welcome')?'Home':'Me');break
+case 'toggle':s[x]=!s[x];top=false;break
+case 'unAyo':s.ayoBlocked=false;break;case 'undo':blocked=blocked.filter(k=>k!==j);break
+case 'game':if(room){game=games[j];s.stage='guess';s.words=null;s.listen=false;s.choice=-1;s.track=0;s.moved=false;s.dice=0;vote=-1;s.p='Room';stack=[];if(!s.ids.length)note='Game selected. Waiting for guests.'}else{s.g=j;to('Game')}break
+case 'quickgame':s.filter=0;s.search='';match(2,games[s.g]);break
+case 'hostgame':start('Games','Now',games[s.g]);break
+case 'skill':s.skill=j;to('Level');break
+case 'practice':s.filter=0;s.search='';match(3,skills[s.skill]);s.question=s.level;break
+case 'hostlearn':start('Learn','Tonight',skills[s.skill]);draft.level=['Beginner','Getting there','Fluent'][s.level];break
+case 'question':s.question++;break
+case 'loss':case 'recover':s.lost=!s.lost;s.mic=false;s.p='Room';stack=[];break
+case 'Room':s.p='Room';stack=[];break
+case 'mic':if(!s.lost)s.mic=!s.mic;note=s.lost?'Reconnect first.':s.mic?'Mic on · simulated only':'Mic off';break
+case 'send':{let v=el.querySelector('#message').value.trim();if(v)chat.push(v);break}
+case 'guests':s.ids=room[6]?.length?room[6].filter(j=>!blocked.includes(j)).slice(0,room[3]-1):participants([0,0,Math.min(3,room[3]-1)]);break
+case 'addgame':to('Game picker');break
+case 'truth':game=games[0];s.words=null;s.stage='guess';vote=-1;break
+case 'vote':vote=j;top=false;break
+case 'watch':s.listen=true;s.stage='result';break
+case 'write':s.form=[];s.stage='write';break
+case 'next':s.round++;s.ids.push(s.ids.shift());s.words=null;s.listen=false;s.stage='guess';vote=-1;break
+case 'tell':{let words=[0,1,2].map(i=>el.querySelector('#q'+i).value.trim());s.form=words;if(words.every(Boolean)&&new Set(words).size===3){s.words=words;s.lie=+el.querySelector('#lie').value-1;s.stage='votes'}else note='Add three different statements.';break}
+case 'reveal':s.stage='result';break
+case 'endgame':game='';s.stage='guess';break
+case 'roster':to('Roster');break
+case 'person':person=j;to('Person');break
+case 'savefriend':case 'save':saveFriend(a==='save'?j:person);break
+case 'block':if(room?.[1]===4&&person===s.ids[0]){s.ayoBlocked=true;root('Home');note='Blocked Ayo in this demo.';break}if(!blocked.includes(person))blocked.push(person);friends=friends.filter(k=>k!==person);root('Home');note='Blocked in this demo.';break
+case 'report':to('Report');break
+case 'reported':s.p='Room';stack=[];note='Report preview complete. Nothing was sent.';break
+case 'remove':s.ids=s.ids.filter(k=>k!==person);s.p='Room';stack=[];break
+case 'muteGuest':s.muted=s.muted.includes(person)?s.muted.filter(k=>k!==person):s.muted.concat(person);note='Guest audio updated in this demo.';back();break
+case 'reunion':if(!s.reunion){plans.push([room[0],'Tomorrow · 8 pm',room[3],room[4],0,false,'Invite only',false,[] ,cats[room[1]],[]]);going.push(plans.length-1);s.reunion=true}if(p==='After'){root('Plans');s.plan=1}else note='Reunion saved in My plans.';break
+case 'leave':s.mic=false;chat=[];if(room[1]===4||!s.ids.length)root('Home');else{s.p='After';stack=[]}break
+case 'back':if(p==='Create'&&draft.step>0)draft.step--;else back();break
+default:to(a)}
+render(top)}
+document.addEventListener('click',e=>{let btn=e.target.closest('button[data-a]');if(!btn)return;let a=btn.dataset.a,prev=s.p;if(innerWidth<761){document.querySelector('details').open=false;window.scrollTo(0,0)};act(a);if(e.detail===0){let target=prev===s.p?[...el.querySelectorAll('button')].find(b=>b.dataset.a===a):null;(target||main()).focus({preventScroll:true})}})
+el.oninput=e=>{let k=e.target.dataset.field;if(k)draft[k]=e.target.value}
+el.onchange=e=>{let k=e.target.dataset.field;if(!k)return;draft[k]=e.target.value;if(k==='kind')draft.activity='';if(k==='activity'||k==='kind')draft.cap=draft.activity==='Ludo'?'4':'6';if(e.target.tagName==='SELECT'){render(false);el.querySelector('[data-field="'+k+'"]')?.focus({preventScroll:true})}}
+el.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='query')act('find');if(e.key==='Enter'&&e.target.id==='message')act('send');if(e.key==='Escape'&&stack.length)act('back')}
+if(innerWidth<761)document.querySelector('details').open=false
+render()
+})()
+</script></body></html>

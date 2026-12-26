@@ -1,0 +1,252 @@
+[
+  {
+    "name": "01-home",
+    "steps": "",
+    "scroll": true
+  },
+  {
+    "name": "02-talk",
+    "steps": "filter:1",
+    "scroll": true
+  },
+  {
+    "name": "03-games",
+    "steps": "filter:2 Games",
+    "scroll": true
+  },
+  {
+    "name": "04-learn",
+    "steps": "filter:3 Learn",
+    "scroll": false
+  },
+  {
+    "name": "05-level",
+    "steps": "filter:3 Learn skill:0",
+    "scroll": false
+  },
+  {
+    "name": "06-quiet",
+    "steps": "empty",
+    "scroll": true
+  },
+  {
+    "name": "07-full",
+    "steps": "full",
+    "scroll": false
+  },
+  {
+    "name": "08-match",
+    "steps": "match",
+    "scroll": false
+  },
+  {
+    "name": "09-search",
+    "steps": "Search",
+    "scroll": false
+  },
+  {
+    "name": "10-support",
+    "steps": "Support",
+    "scroll": true
+  },
+  {
+    "name": "11-listen",
+    "steps": "Support private",
+    "scroll": false
+  },
+  {
+    "name": "12-host-training",
+    "steps": "Support HostInfo Training",
+    "scroll": false
+  },
+  {
+    "name": "13-plans",
+    "steps": "Plans",
+    "scroll": true
+  },
+  {
+    "name": "14-going",
+    "steps": "Plans rsvp:0 plan:1",
+    "scroll": false
+  },
+  {
+    "name": "15-plan",
+    "steps": "Plans rsvp:0 rsvp:0",
+    "scroll": false
+  },
+  {
+    "name": "16-weekly",
+    "steps": "Plans plan:2",
+    "scroll": false
+  },
+  {
+    "name": "17-starters",
+    "steps": "Starters",
+    "scroll": false
+  },
+  {
+    "name": "18-people",
+    "steps": "People",
+    "scroll": false
+  },
+  {
+    "name": "19-group",
+    "steps": "People people:1 group:2",
+    "scroll": false
+  },
+  {
+    "name": "20-me",
+    "steps": "Me",
+    "scroll": true
+  },
+  {
+    "name": "21-edit",
+    "steps": "Me Edit",
+    "scroll": false
+  },
+  {
+    "name": "22-settings",
+    "steps": "Me Notifications",
+    "scroll": false
+  },
+  {
+    "name": "23-create",
+    "steps": "testweekly",
+    "scroll": false
+  },
+  {
+    "name": "24-repeat",
+    "steps": "testweekly forward weekday:0",
+    "scroll": false
+  },
+  {
+    "name": "25-seats",
+    "steps": "testweekly forward forward audience:1 pick:0",
+    "scroll": false
+  },
+  {
+    "name": "26-invite",
+    "steps": "testweekly forward forward forward",
+    "scroll": false
+  },
+  {
+    "name": "27-room",
+    "steps": "confirm:0",
+    "scroll": false
+  },
+  {
+    "name": "28-table",
+    "steps": "confirm:0 Table",
+    "scroll": false
+  },
+  {
+    "name": "29-chat",
+    "steps": "confirm:0 Chat",
+    "scroll": false
+  },
+  {
+    "name": "30-mini",
+    "steps": "confirm:0 min Plans",
+    "scroll": true
+  },
+  {
+    "name": "31-lost",
+    "steps": "confirm:0 loss",
+    "scroll": false
+  },
+  {
+    "name": "32-game",
+    "steps": "testgame",
+    "scroll": false
+  },
+  {
+    "name": "33-vote",
+    "steps": "testgame vote:1 reveal",
+    "scroll": false
+  },
+  {
+    "name": "34-turn",
+    "steps": "testgame vote:1 reveal write",
+    "scroll": true
+  },
+  {
+    "name": "35-ludo",
+    "steps": "confirm:1 roll",
+    "scroll": false
+  },
+  {
+    "name": "36-leave",
+    "steps": "confirm:0 leave",
+    "scroll": false
+  },
+  {
+    "name": "37-reunion",
+    "steps": "confirm:0 leave reunion",
+    "scroll": false
+  },
+  {
+    "name": "38-welcome",
+    "steps": "fresh",
+    "scroll": false
+  },
+  {
+    "name": "39-safety",
+    "steps": "confirm:0 Safety",
+    "scroll": false
+  },
+  {
+    "name": "40-activity",
+    "steps": "Activity",
+    "scroll": false
+  },
+  {
+    "name": "41-account",
+    "steps": "Me Account",
+    "scroll": false
+  },
+  {
+    "name": "42-no-host",
+    "steps": "empty Support",
+    "scroll": true
+  },
+  {
+    "name": "43-peer",
+    "steps": "Support peer",
+    "scroll": false
+  },
+  {
+    "name": "44-lobby",
+    "steps": "all confirm:7",
+    "scroll": false
+  },
+  {
+    "name": "45-alert",
+    "steps": "empty notify",
+    "scroll": true
+  },
+  {
+    "name": "46-wait",
+    "steps": "new quickstart host",
+    "scroll": false
+  },
+  {
+    "name": "47-start",
+    "steps": "new",
+    "scroll": false
+  },
+  {
+    "name": "48-private",
+    "steps": "People friend:0 invite",
+    "scroll": false
+  },
+  {
+    "name": "49-rules",
+    "steps": "confirm:0 More Rules",
+    "scroll": false
+  },
+  {
+    "name": "50-urgent",
+    "steps": "Support HelpNow",
+    "scroll": false
+  }
+]
