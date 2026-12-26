@@ -10,7 +10,12 @@ import { supabase } from './supabase';
 
 const KEY = 'circles.pushToken';
 const CHANNEL = 'invitations';
+// Danger alerts, for the Circles team's phones only (the room server sends them to nobody else).
+const DANGER_CHANNEL = 'danger';
 const supported = Platform.OS !== 'web';
+// Alerts only reach the phone app; a browser can't get them, so pages say that instead of blaming the phone.
+export const alertsWork = supported;
+export const ALERTS_NEED_PHONE = "Alerts come to the Circles app on your phone, and this is the web version. Open Circles on your phone and tap this there.";
 
 // Saves this phone's address if notifications are allowed. Quietly does nothing otherwise, or when
 // Firebase isn't set up in this build yet.
@@ -20,8 +25,13 @@ export async function registerPush(): Promise<void> {
     if (!(await Notifications.getPermissionsAsync()).granted) return;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL, {
-        name: 'Invitations',
+        name: 'Invitations and messages',
         importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.setNotificationChannelAsync(DANGER_CHANNEL, {
+        name: 'Danger alerts',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 600, 300, 600, 300, 600],
       });
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync();

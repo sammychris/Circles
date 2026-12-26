@@ -11,7 +11,7 @@ import { Text } from '../components/Text';
 import { TextField } from '../components/TextField';
 import { Toast } from '../components/Toast';
 import { lookKnown, rememberLook, useLook, type Look } from '../lib/avatars';
-import { ProfileError, myAlertPrefs, sendFeedback, setAlertPrefs, updateMyProfile, type AlertPrefs } from '../lib/profile';
+import { ProfileError, myAlertPrefs, sendFeedback, setAlertPrefs, setMessagePrefs, updateMyProfile, type AlertPrefs } from '../lib/profile';
 import { alertsAllowed, turnOnAlerts } from '../lib/push';
 import { clearReminders, remindersOn, setRemindersOn } from '../lib/reminders';
 import { listBlocked, unblockPerson, type Blocked } from '../lib/safety';
@@ -125,7 +125,8 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
   const change = (next: AlertPrefs) => {
     const before = prefs;
     setPrefs(next);
-    void setAlertPrefs(next).catch(() => {
+    const message = next.messages !== prefs?.messages || next.roomMessages !== prefs?.roomMessages;
+    void (message ? setMessagePrefs(next) : setAlertPrefs(next)).catch(() => {
       setPrefs(before);
       setToast("That didn't save. Check that you're online.");
     });
@@ -178,6 +179,9 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
       {prefs ? (
         <View style={{ gap: space[2] }}>
           <SwitchRow title="Invitations from friends" value={prefs.invitations} onChange={(v) => change({ ...prefs, invitations: v })} />
+          {prefs.messages !== undefined ? (
+            <SwitchRow title="Messages from friends" line="The alert never shows what they wrote" value={prefs.messages} onChange={(v) => change({ ...prefs, messages: v })} />
+          ) : null}
           <SwitchRow
             title="Room reminders"
             line="15 minutes before rooms you said Remind me to"
@@ -189,6 +193,14 @@ export function NotificationsScreen({ me, onBack }: { me: Me; onBack: () => void
           />
           {isHost ? (
             <SwitchRow title="One-on-one requests" line="When someone asks you for a session" value={prefs.hostRequests} onChange={(v) => change({ ...prefs, hostRequests: v })} />
+          ) : null}
+          {prefs.roomMessages !== undefined ? (
+            <SwitchRow
+              title="Messages from people in my room"
+              line="Off: only your friends can write to you"
+              value={prefs.roomMessages}
+              onChange={(v) => change({ ...prefs, roomMessages: v })}
+            />
           ) : null}
         </View>
       ) : null}
@@ -271,12 +283,14 @@ const FAQ: { q: string; a: string }[] = [
   { q: 'Why is my mic off when I join?', a: 'Every room starts with your mic off. Rooms go live once enough people are in (3 in support rooms); then tap the mic to talk.' },
   { q: 'How do friends work?', a: 'After a room, save people you clicked with. If they save you back, you are friends. Only the two of you ever see it.' },
   { q: 'Someone was unkind. What do I do?', a: 'Tap their seat, then Block or Report. You can also leave the room at any time. The team reads every report.' },
+  { q: 'My birth date is wrong.', a: 'Write to the team below with the right date. They check it and put it right for you.' },
   { q: 'I forgot my password.', a: 'If you added an email, tap Forgot your password on the log in page. Add an email in Me so this works for you; without one, the team can’t check it’s your account.' },
 ];
 
-export function HelpContactScreen({ onBack }: { onBack: () => void }) {
+// `draft`: a message already begun, when another page sent them here.
+export function HelpContactScreen({ onBack, backLabel = 'Back to Me', draft = '' }: { onBack: () => void; backLabel?: string; draft?: string }) {
   const [kind, setKind] = useState<'problem' | 'question' | 'idea'>('problem');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -301,7 +315,7 @@ export function HelpContactScreen({ onBack }: { onBack: () => void }) {
       title="Help & contact"
       line="Questions about the app. If you or someone else is in danger, use Get help now."
       onBack={onBack}
-      backLabel="Back to Me"
+      backLabel={backLabel}
       footer={toast ? <Toast message={toast} onDone={() => setToast(null)} /> : undefined}
     >
       <View style={{ gap: space[4] }}>

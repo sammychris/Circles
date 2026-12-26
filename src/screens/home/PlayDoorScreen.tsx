@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { ShowSome } from '../../components/ShowSome';
 import { DoorLayout } from '../../components/DoorLayout';
 import { Text } from '../../components/Text';
+import { QuietNight } from '../../components/QuietNight';
 import { RoomRow } from '../../components/RoomRow';
 import { GAME_ICON, GAME_TINT } from '../../components/table/PutOnTableSheet';
 import { MIN_PLAYERS as IMPOSTOR_MIN, MAX_PLAYERS as IMPOSTOR_MAX } from '../../games/impostor/logic';
@@ -72,12 +73,14 @@ function GameRow({ Icon, tint, name, line, onPress }: { Icon: Icon; tint: { fg: 
 }
 
 // "Let's play" (docs/screens/10-lets-play.png, doors.md › I'm bored). Three choices: any game (Play now),
-// a game you pick (its row), or your own room (Host a room). Every game is listed.
+// a game you pick (its row), or your own room (Name your own room). Every game is listed.
 export function PlayDoorScreen({
+  me,
   onBack,
   onEnter,
   onStart,
 }: {
+  me: { id: string };
   onBack: () => void;
   onEnter: (r: RoomRequest) => void;
   onStart: () => void;
@@ -85,7 +88,7 @@ export function PlayDoorScreen({
   const playNow = () => onEnter({ kind: 'match', door: 'play', mood: null });
   const play = (game: GamePick) => onEnter({ kind: 'match', door: 'play', mood: null, game });
   // Game rooms with people in them, including ones people started and opened to anyone.
-  const [rooms, setRooms] = useState<OpenRoom[]>([]);
+  const [rooms, setRooms] = useState<OpenRoom[] | null>(null);
   const load = useCallback(async () => {
     try {
       setRooms(await listOpenRooms('play'));
@@ -109,7 +112,7 @@ export function PlayDoorScreen({
 
       {/* Right under Play now: real people waiting, and the only way into rooms people started
           (matching skips those). */}
-      {rooms.length > 0 ? (
+      {rooms && rooms.length > 0 ? (
         <View style={{ gap: space[2] }}>
           <Text variant="heading">Open now</Text>
           <ShowSome
@@ -118,6 +121,8 @@ export function PlayDoorScreen({
             render={(room) => <RoomRow key={room.id} room={room} onJoin={() => onEnter({ kind: 'join', roomId: room.id, door: 'play' })} />}
           />
         </View>
+      ) : rooms ? (
+        <QuietNight me={me} door="play" onEnter={onEnter} />
       ) : null}
 
       <View style={{ gap: space[2] }}>
@@ -128,9 +133,9 @@ export function PlayDoorScreen({
       </View>
 
       <View style={{ gap: space[2] }}>
-        <Button label="Host a room" variant="secondary" onPress={onStart} />
+        <Button label="Name your own room" variant="secondary" onPress={onStart} />
         <Text variant="meta" color="textMeta" center>
-          Name it, invite friends or anyone, now or later
+          Invite friends or anyone, now or later
         </Text>
       </View>
     </DoorLayout>

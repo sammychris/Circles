@@ -3,7 +3,9 @@ import { View } from 'react-native';
 import { radius, space, useColors } from '../theme';
 import { Text } from './Text';
 
-const SHOW_MS = 3000;
+// Long enough to read: at least 3 seconds, more for a longer line. Anything a person has to act on is a
+// Notice instead, which stays (src/components/Notice.tsx).
+const showMs = (message: string) => Math.min(8000, Math.max(3000, message.length * 70));
 
 export function Toast({ message, onDone }: { message: string | null; onDone: () => void }) {
   const colors = useColors();
@@ -11,7 +13,7 @@ export function Toast({ message, onDone }: { message: string | null; onDone: () 
   done.current = onDone;
   useEffect(() => {
     if (!message) return;
-    const timer = setTimeout(() => done.current(), SHOW_MS);
+    const timer = setTimeout(() => done.current(), showMs(message));
     return () => clearTimeout(timer);
   }, [message]);
 

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Check, Eye, EyeOff, Lock } from 'lucide-react-native';
 import { Avatar } from '../../components/Avatar';
@@ -9,7 +10,7 @@ import { radius, size, space, tableCard, type as typeScale, useColors } from '..
 import { GameStage } from '../mode/GameMode';
 import { useTurnCue, useWinCue } from '../mode/motion';
 import { GameOver } from '../shared/GameOver';
-import { ROUNDS_PER_GAME, caught, phaseAt, seatState, type ImpostorRound, type Result } from './logic';
+import { ROUNDS_PER_GAME, caught, phaseAt, seatState, setLine, type ImpostorRound, type Result } from './logic';
 
 type Person = { id: string; nickname: string; isMe: boolean; isSpeaking: boolean; isMuted: boolean };
 
@@ -20,12 +21,19 @@ type Props = {
   people: Person[];
   playing: boolean;
   card: string | null; // null while loading, '' for the impostor
+  // The card couldn't be fetched.
+  cardFailed: boolean;
+  onRetryCard: () => void;
   hidden: boolean;
   onShowWord: () => void;
   onHideWord: () => void;
   myVote: string | null;
   outcome: Result | null;
   onVote: (target: string) => void;
+  // The speaker has said enough: the next person's turn starts.
+  onDone: () => void;
+  // Did the room find them, for each round seen so far.
+  found: boolean[];
   onNextRound: () => void;
   // Play again is for whoever started the game (or anyone, once they've left).
   starter: boolean;
@@ -43,12 +51,16 @@ export function ImpostorTable({
   people,
   playing,
   card,
+  cardFailed,
+  onRetryCard,
   hidden,
   onShowWord,
   onHideWord,
   myVote,
   outcome,
   onVote,
+  onDone,
+  found,
   onNextRound,
   starter,
   onPlayAgain,
@@ -68,12 +80,16 @@ export function ImpostorTable({
     elevation: tableCard.elevation,
   } as const;
   const byId = new Map(people.map((p) => [p.id, p]));
-  const nameOf = (id: string) => (id === me ? 'You' : (byId.get(id)?.nickname ?? 'Someone who left'));
+  // Names stay after someone leaves: they can still be the impostor.
+  const names = useRef(new Map<string, string>()).current;
+  people.forEach((p) => names.set(p.id, p.nickname));
+  const nameOf = (id: string) => (id === me ? 'You' : (names.get(id) ?? 'Someone who left'));
   const speaking = !outcome && phase.kind === 'speaking';
   useTurnCue(speaking && phase.kind === 'speaking' && phase.speaker === me);
   const gameDone = !!outcome && round.number >= ROUNDS_PER_GAME;
   useWinCue(gameDone);
 
+  const myTurn = speaking && phase.kind === 'speaking' && phase.speaker === me;
   const turnText = outcome
     ? `Round ${round.number} of ${ROUNDS_PER_GAME} is over`
     : phase.kind === 'speaking'
@@ -89,6 +105,16 @@ export function ImpostorTable({
         <Text variant="title" center>
           {"You're watching this round"}
         </Text>
+      );
+    }
+    if (card === null && cardFailed) {
+      return (
+        <View style={{ gap: space[3] }}>
+          <Text variant="body" color="textSoft" center>
+            {"Your card didn't arrive. Check that you're online."}
+          </Text>
+          <TableAction label="Try again" onPress={onRetryCard} />
+        </View>
       );
     }
     if (card === null) {
@@ -153,7 +179,7 @@ export function ImpostorTable({
             </View>
             {round.order.map((id) => (
               <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
-                <Avatar userId={id} nickname={byId.get(id)?.nickname ?? '?'} diameter={size.avatarList - space[3]} />
+                <Avatar userId={id} nickname={names.get(id) ?? '?'} diameter={size.avatarList - space[3]} />
                 <Text variant="bodyStrong" style={{ flex: 1 }}>
                   {nameOf(id)}
                 </Text>
@@ -176,10 +202,10 @@ export function ImpostorTable({
               .map((id) => (
                 <RadioRow
                   key={id}
-                  title={nameOf(id)}
+                  title={byId.has(id) || !names.has(id) ? nameOf(id) : `${nameOf(id)} (left)`}
                   selected={myVote === id}
                   onPress={() => onVote(id)}
-                  leading={<Avatar userId={id} nickname={byId.get(id)?.nickname ?? '?'} diameter={size.avatarList} />}
+                  leading={<Avatar userId={id} nickname={names.get(id) ?? '?'} diameter={size.avatarList} />}
                 />
               ))}
             {myVote ? (
@@ -204,8 +230,12 @@ export function ImpostorTable({
             ) : null}
             {wordBlock()}
             <Text variant="body" color="textSoft" center>
-              {!playing
-                ? 'You can still talk. You can play from the next game.'
+              {playing && card === null
+                ? 'Nobody else can see it.'
+                : !playing
+                ? round.number < ROUNDS_PER_GAME
+                  ? "You're in from the next round. You can talk meanwhile."
+                  : "You're in the next game. You can talk meanwhile."
                 : hidden
                   ? 'Tap above when nobody can see your screen.'
                   : card === ''
@@ -221,13 +251,15 @@ export function ImpostorTable({
             <TableAction label={busy ? 'Dealing…' : 'Next round'} disabled={busy} onPress={onNextRound} />
           ) : (
             <GameOver
-              result="That was the last round"
+              result={setLine(found)}
               canRestart={starter && !busy}
               onPlayAgain={onPlayAgain}
               onBackToTalking={onBackToTalking}
             />
           )
         ) : speaking ? (
+          <View style={{ gap: space[2] }}>
+          {myTurn ? <TableAction label="I'm done" onPress={onDone} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
             <Text variant="meta" color="textMeta" style={{ flex: 1 }}>
               Voting starts when everyone has spoken
@@ -248,6 +280,7 @@ export function ImpostorTable({
                 </Text>
               </Pressable>
             ) : null}
+          </View>
           </View>
         ) : null
       }

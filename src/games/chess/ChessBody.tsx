@@ -9,11 +9,14 @@ import { buzz } from '../../lib/buzz';
 import { border, fonts, gameMode, radius, size, space, teamColors, useColors } from '../../theme';
 import type { Person } from '../../voice/useVoiceRoom';
 import { GameStage } from '../mode/GameMode';
+import { BoardLabels } from '../mode/BoardLabels';
 import { DragBoard, SlideIn, Vanish, gridSpot, useGridMove, useTurnCue, useWinCue } from '../mode/motion';
+import { useTurnClock, useTurnSince } from '../mode/useTurnClock';
 import { GameOver } from '../shared/GameOver';
+import { WatchingTeams } from '../shared/WatchingTeams';
 import { scoreLine, setWinnerLine, type SetScore } from '../score';
-import { SIDE_NAME, sideOf } from '../tableGame';
-import { AGREE_SECONDS, chessGame, colourOf, targets, teamOfPiece, turnOf, type ChessGame, type ChessMove } from './engine';
+import { SIDE_NAME, sideOf, type JoinMove } from '../tableGame';
+import { AGREE_SECONDS, TURN_SECONDS, chessGame, colourOf, promotes, targets, teamOfPiece, turnOf, type ChessGame, type ChessMove } from './engine';
 
 // Never colour alone: Team Sun's pieces are outlined chess symbols, Team Sky's solid ones, whichever team
 // has the first move, and the label says which. The "text style" marker stops phones drawing them as emoji.
@@ -45,7 +48,7 @@ type Props = {
   people: Person[];
   starter: boolean;
   pending: boolean;
-  onMove: (move: ChessMove, guess: (g: unknown) => { g: unknown } | null) => void;
+  onMove: (move: ChessMove | JoinMove, guess?: (g: unknown) => { g: unknown } | null) => void;
   onPlayAgain: () => void;
   onBackToTalking: () => void;
   // The score for this sitting, and a fresh start (new teams, or the score from zero).
@@ -71,6 +74,8 @@ export function ChessBody({
   const colors = useColors();
   const [picked, setPicked] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
+  // A pawn about to reach the far side: the person moving it picks what it becomes.
+  const [crowning, setCrowning] = useState<{ from: string; to: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -118,26 +123,35 @@ export function ChessBody({
       return next ? { g: { ...next, sentAt: Date.now() } } : null;
     });
 
+  // Two teammates can act together: the choice closes when the board moves on.
+  useEffect(() => setCrowning(null), [g.fen, myTurn]);
+  const suggest = (from: string, to: string) => {
+    setPicked(null);
+    if (promotes(g.fen, from, to)) setCrowning({ from, to });
+    else send({ type: 'suggest', from, to });
+  };
+
   const tap = (square: string) => {
     if (!canAct) return;
     const code = board[indexOf(square)];
     if (picked && options.includes(square)) {
-      send({ type: 'suggest', from: picked, to: square });
-      setPicked(null);
+      suggest(picked, square);
     } else if (code && code[0] === myColour) {
       buzz.light();
       setPicked(square === picked ? null : square);
     }
   };
 
-  const turnText = g.winner ? g.last : `${inCheck ? 'Check. ' : ''}${myTurn ? "Your team's turn" : `${SIDE_NAME[side]} is playing`}`;
+  // Before anyone suggests a move. After that, the suggestion has its own countdown.
+  const turnClock = useTurnClock(useTurnSince(g.turnAt, g.sentAt), TURN_SECONDS);
+  const turnText = g.winner === 'draw' ? "It's a draw" : g.winner ? g.last : `${inCheck ? 'Check. ' : ''}${myTurn ? "Your team's turn" : `${SIDE_NAME[side]} is playing`}`;
 
   return (
     <GameStage
       kind="chess"
       gameKey={gameKey}
       score={score ? scoreLine(score, (k: string) => (k === 'sun' ? 'Sun' : 'Sky')) : null}
-      turn={{ text: turnText, Icon: g.winner ? undefined : TEAM_ICON[side], iconColor: teamColors[side].fg, mine: myTurn }}
+      turn={{ text: turnText, clock: g.winner || pending ? undefined : turnClock, Icon: g.winner ? undefined : TEAM_ICON[side], iconColor: teamColors[side].fg, mine: myTurn }}
       faces={(id) => ({ team: sideOf(g.teams, id) })}
       won={!!g.winner}
       board={({ size: boardSide }) => {
@@ -158,8 +172,7 @@ export function ChessBody({
             }}
             onDrop={(a, b) => {
               if (targets(g.fen, squareName(a)).includes(squareName(b))) {
-                send({ type: 'suggest', from: squareName(a), to: squareName(b) });
-                setPicked(null);
+                suggest(squareName(a), squareName(b));
               }
             }}
             renderDragged={(i) => (board[i] ? <Glyph code={board[i] as string} cell={cell} team={codeSide(board[i] as string)} /> : null)}
@@ -215,6 +228,7 @@ export function ChessBody({
                             }}
                           />
                         ) : null}
+                        <BoardLabels i={i} flip={flip} />
                         {isPicked || i === kingAt || (isTarget && code) ? (
                           <View
                             pointerEvents="none"
@@ -281,7 +295,8 @@ export function ChessBody({
       controls={
         g.winner ? (
           <GameOver
-            result={setWinnerLine(score, (k: string) => (k === 'sun' ? 'Team Sun' : 'Team Sky')) ?? g.last}
+            result={setWinnerLine(score, (k: string) => (k === 'sun' ? 'Team Sun' : 'Team Sky')) ?? turnText}
+            why={g.winner === 'draw' ? g.last : undefined}
             score={
               score
                 ? { line: scoreLine(score, (k: string) => (k === 'sun' ? 'Team Sun' : 'Team Sky')), setWon: !!score.champion }
@@ -292,6 +307,43 @@ export function ChessBody({
             onPlayAgain={onPlayAgain}
             onBackToTalking={onBackToTalking}
           />
+        ) : crowning ? (
+          <View style={{ gap: space[2] }}>
+            <Text variant="bodyStrong">What should your pawn become?</Text>
+            <View style={{ flexDirection: 'row', gap: space[2] }}>
+              {(['q', 'r', 'b', 'n'] as const).map((p) => (
+                <Pressable
+                  key={p}
+                  accessibilityRole="button"
+                  accessibilityLabel={`A ${NAME[p]}`}
+                  onPress={() => {
+                    send({ type: 'suggest', ...crowning, promotion: p });
+                    setCrowning(null);
+                  }}
+                  style={{
+                    flex: 1,
+                    minHeight: size.minTarget + space[4],
+                    borderRadius: radius.small,
+                    backgroundColor: colors.raised,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Glyph code={`${myColour}${p}`} cell={size.minTarget} team={side} />
+                  <Text variant="meta">{`${NAME[p][0].toUpperCase()}${NAME[p].slice(1)}`}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setCrowning(null)}
+              style={{ minHeight: size.minTarget, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Text variant="bodyStrong" color="textSoft">
+                Cancel
+              </Text>
+            </Pressable>
+          </View>
         ) : pending ? (
           <View style={{ gap: space[2] }}>
             <Text
@@ -302,7 +354,7 @@ export function ChessBody({
               {`${pending.agrees.length} of ${g.teams[side].length} agree. Played in ${left}s.`}
             </Text>
             {myTurn && !pending.agrees.includes(me) ? (
-              <TableAction label="Agree" disabled={movePending} onPress={() => send({ type: 'agree' })} />
+              <TableAction label="Agree" disabled={movePending} onPress={() => send({ type: 'agree', from: pending.from, to: pending.to, promotion: pending.promotion })} />
             ) : null}
             {myTurn ? (
               suggesting ? (
@@ -327,13 +379,15 @@ export function ChessBody({
             <Text variant="bodyStrong" numberOfLines={1}>
               {g.last}
             </Text>
-            <Text variant="meta" color="textSoft">
-              {!mySide
-                ? "You're watching this game. You can still talk."
-                : myTurn
+            {mySide ? (
+              <Text variant="meta" color="textSoft">
+                {myTurn
                   ? 'Talk it over, then tap a piece and where it goes to suggest a move.'
                   : 'Talk it over with your team while you wait.'}
-            </Text>
+              </Text>
+            ) : (
+              <WatchingTeams full={g.teams.sun.length + g.teams.sky.length >= chessGame.max} onJoin={() => onMove({ type: 'join' })} />
+            )}
           </View>
         )
       }

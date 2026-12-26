@@ -6,12 +6,22 @@
 //   { action: 'support' }                             whether a trained host is in a support room (yes/no only)
 //   { action: 'support_rooms' }                       live support rooms: title, host's nickname and badge, how many (never who)
 //   { action: 'one_on_one_request', hostId }          asks a host for one-on-one, and alerts the host's phone
+//   { action: 'booking', act: 'book' | 'cancel', timeId }  books or cancels a set time with a host, and tells the other
 //   { action: 'delete_account' }                      deletes the person's own account and everything tied to it
-//   { action: 'login', nickname, password }           logs in with a nickname and password (before signing in)
-//   { action: 'signup', nickname, password }          makes an account with a nickname and password (before signing in)
-//   { action: 'set_password', password }              sets or changes this account's password
+//   { action: 'login', nickname, password, device? }  logs in with a nickname and password (before signing in)
+//   { action: 'signup', nickname, password, device? } makes an account with a nickname and password (before signing in)
+//   { action: 'set_password', password, device? }     sets or changes this account's password
 //   { action: 'create', door, title, topic?, capacity?, private? }  starts a Talk or Play room (Start something)
-//   { action: 'host', roomId, personId, act, reason? }  a trained host lowers a hand, mutes or removes someone
+//   { action: 'host', roomId, personId, act, reason? }  a trained host (support rooms), or whoever started the
+//                                                     room (the other doors), lowers a hand, mutes or removes someone
+//   { action: 'session', roomId, act: 'sync' | 'end' }  a one-on-one: its clock waits while someone is missing
+//   { action: 'end_room', roomId }                    a trained host ends their support room for everyone
+//   { action: 'left', roomId }                        someone left: an empty room's invitations come down
+//   { action: 'danger', roomId?, atRiskId?, threatId?, details? }  saves an urgent report and alerts the Circles team's phones
+//   { action: 'danger_status', id }                   whether the team was alerted and has seen it (tries again if not)
+//   { action: 'danger_update', id, threatId | mistake }  who the danger is, or "pressed by mistake"
+//   { action: 'danger_test' }                         the Circles team only: a test alert to their own phones
+//   { action: 'report_here', roomId }                 after a report from a room you're in: who was there, for the team only
 //   { action: 'hand', roomId, up }                    raises or lowers your hand in a room you're in
 //   { action: 'preview', roomId }                     a room link's title and seat count, before signing up
 //   { action: 'schedule', door, title, ..., startsAt | weekly }  sets a room for later, or a weekly group
@@ -38,6 +48,23 @@ async function passwordSession(email: string, password: string) {
   return data.session ? { access_token: data.session.access_token, refresh_token: data.session.refresh_token } : null;
 }
 
+// This sign-in was made with a code or link sent to the account's email in the last hour (Forgot password).
+// The token was already checked by Supabase (getUser) when this is read.
+function provedByEmail(authHeader: string, now = Date.now()): boolean {
+  try {
+    const part = authHeader.replace(/^Bearer /, '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(part)) as { amr?: { method?: string; timestamp?: number }[] };
+    return (claims.amr ?? []).some((a) => ['otp', 'recovery', 'magiclink'].includes(String(a.method)) && now / 1000 - Number(a.timestamp) < 3600);
+  } catch {
+    return false;
+  }
+}
+
+async function sha256(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -56,7 +83,8 @@ type Candidate = {
   mood: Mood | null;
   capacity: number;
   people: string[]; // LiveKit identities (user ids) in the room right now
-  // Started by a person (Start something): found in the Open now list or by link, never filled by matching.
+  // Started by a person (Start something). Anyone rooms are filled like the others while someone is in
+  // them (invite-only ones never reach this list); an empty one is left alone.
   custom?: boolean;
   // Learn together: the language or skill, and the level.
   language?: string | null;
@@ -118,7 +146,7 @@ function pickRoom(
 ): Candidate | null {
   const fits = candidates.filter((room) => {
     if (room.door !== opts.door) return false;
-    if (room.custom) return false;
+    if (room.custom && room.people.every((p) => p === opts.me)) return false;
     if (room.id === opts.excludeRoomId) return false;
     if (opts.removedFrom?.has(room.id)) return false;
     // Learn rooms: the same language (or skill) and the same level.
@@ -136,6 +164,31 @@ function pickRoom(
   return fits[0] ?? null;
 }
 
+// Home's lit doors: who is inside behind each door, counted the way this person would find it. The same
+// rooms the door's own list shows: never support rooms (they're not even looked up for this), never
+// invite-only ones, never one with somebody blocked, either way. Yourself isn't company, so you're not in
+// `here`. `seat`: at least one of those rooms has room for one more. `open` is everyone in these rooms, you
+// included, for the line at the top. `nightly`: the same for the nightly hour.
+type LitRoom = { door: Door; capacity: number; private?: boolean; nightly_id?: string | null; people: string[] };
+type Light = { here: number; seat: boolean };
+function doorLights(rooms: LitRoom[], me: string, avoid: Set<string>): { open: number; doors: Record<'talk' | 'play' | 'learn', Light>; nightly: Light } {
+  const off = (): Light => ({ here: 0, seat: false });
+  const doors = { talk: off(), play: off(), learn: off() };
+  const nightly = off();
+  let open = 0;
+  for (const room of rooms) {
+    if (room.door === 'support' || room.private || room.people.some((p) => avoid.has(p))) continue;
+    open += room.people.length;
+    const others = room.people.filter((p) => p !== me).length;
+    if (others === 0) continue;
+    for (const light of room.nightly_id ? [doors[room.door], nightly] : [doors[room.door]]) {
+      light.here += others;
+      light.seat ||= others < room.capacity;
+    }
+  }
+  return { open, doors, nightly };
+}
+
 // Start something: the topics a Talk room can have, and the room sizes people can choose.
 const TOPICS = ['football', 'music', 'movies', 'faith', 'relationships', 'work', 'money', 'politics', 'tech', 'other'];
 const SIZES = [4, 5, 6];
@@ -151,12 +204,16 @@ const LOOKALIKES: Record<string, string> = {
 const RESERVED_JOINED = [
   'circles', 'official', 'moderator', 'someonetotalkto', 'crisis', 'helpline', 'hotline', 'therapist', 'therapy',
   'counsellor', 'counselor', 'counselling', 'counseling', 'suicide', 'selfharm', 'trainedhost', 'trainedlistener',
-  'supportgroup', 'supportroom', 'peersupport',
+  'supportgroup', 'supportroom', 'peersupport', 'nightlyhour',
 ];
 const RESERVED_WORDS = /\b(admin|administrator|mod|mods|staff|host)\b/;
+// l, 1 and I look the same, so "CircIes" is "Circles".
+const oneShape = (s: string) => s.replace(/l/g, 'i');
+const RUDE_JOINED = /(fuck|nigger|nigga|faggot|motherf)/;
+const RUDE_WORDS = /\b(bitch|whore|siut|cunt|asshoie|dickhead|pussy|paedophi|pedophi|ashawo|oiosho)/;
 
 // Keep in step with src/rooms/start.ts (__tests__/start.test.ts checks both give the same answers).
-function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | null {
+function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | 'rude' | null {
   // Phone numbers: at least 7 digits once everything but letters and digits is taken out.
   if (/\p{Nd}{7,}/u.test(title.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, ''))) return 'number';
   if (/(https?:|www\.|\.(com|ng|net|org|io|me|ly|co)\b|@[a-z0-9_]{3,})/i.test(title)) return 'link';
@@ -166,7 +223,8 @@ function titleBreaksRules(title: string): 'number' | 'link' | 'reserved' | null 
     .replace(/[^a-z]+/g, ' ')
     .trim();
   const joined = plain.replace(/ /g, '');
-  if (RESERVED_JOINED.some((word) => joined.includes(word)) || RESERVED_WORDS.test(plain)) return 'reserved';
+  if (RESERVED_JOINED.some((word) => oneShape(joined).includes(oneShape(word))) || RESERVED_WORDS.test(plain)) return 'reserved';
+  if (RUDE_JOINED.test(joined) || RUDE_WORDS.test(oneShape(plain))) return 'rude';
   return null;
 }
 
@@ -241,6 +299,10 @@ function goInWindow(startsAt: string, now = Date.now()): 'not_yet' | 'open' | 'e
 }
 // END MATCHING
 
+// Danger alerts: rung again every minute until someone on the team has seen them, five times at most.
+const RESEND_MS = 60_000;
+const MAX_SENDS = 5;
+
 const DOORS: Door[] = ['talk', 'play', 'support', 'learn'];
 const MOODS: Mood[] = ['chat', 'laugh', 'advice'];
 
@@ -261,6 +323,17 @@ Deno.serve(async (req) => {
     body = await req.json();
   } catch {
     return json({ error: 'Bad request' }, 400);
+  }
+
+  // The random code the app keeps on this phone (src/lib/device.ts), as a hash. Null when it has none.
+  const device = typeof body.device === 'string' && /^[0-9a-f]{32}$/.test(body.device) ? await sha256(body.device) : null;
+  // This phone has logged in to this account: wrong tries made elsewhere never keep it out.
+  async function knowDevice(userId: string) {
+    if (!device) return;
+    await admin
+      .from('login_devices')
+      .upsert({ user_id: userId, device, last_at: new Date().toISOString() })
+      .then(() => {}, () => {});
   }
 
   // A room link, before the visitor has an account (docs/design/pages/link-first.md › Link preview).
@@ -294,23 +367,33 @@ Deno.serve(async (req) => {
     const nickname = String(body.nickname ?? '').trim().toLowerCase();
     const password = String(body.password ?? '');
     if (!/^[a-z0-9_]{2,20}$/.test(nickname) || !password || password.length > 72) return json({ status: 'wrong' });
-    const { data: lock } = await admin.from('login_failures').select('failures, locked_until').eq('nickname', nickname).maybeSingle();
-    if (lock?.locked_until && new Date(lock.locked_until).getTime() > Date.now()) return json({ status: 'locked' });
     // ilike ignores capitals, like the unique nickname index; _ is escaped so it isn't a wildcard.
     const { data: profile } = await admin.from('profiles').select('id').ilike('nickname', nickname.replace(/_/g, '\\_')).maybeSingle();
+    // Wrong tries count against where they come from: a phone that has logged in to this account before,
+    // or else the network address (20261020000000_login_tries.sql).
+    const { data: known } =
+      profile && device
+        ? await admin.from('login_devices').select('user_id').eq('user_id', profile.id).eq('device', device).maybeSingle()
+        : { data: null };
+    const ip = req.headers.get('cf-connecting-ip') ?? (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+    const source = known ? `dev:${device}` : `net:${await sha256(ip || 'unknown')}`;
+    const { data: locks, error: locksError } = await admin
+      .from('login_tries')
+      .select('source')
+      .eq('nickname', nickname)
+      .in('source', known ? [source] : [source, 'all'])
+      .gt('locked_until', new Date().toISOString());
+    // If the tries can't be read, refuse: guessing must never go uncounted.
+    if (locksError) return json({ error: 'Could not log in' }, 500);
+    if ((locks ?? []).length > 0) return json({ status: 'locked' });
     const email = profile ? (await admin.auth.admin.getUserById(profile.id)).data.user?.email : null;
     const session = email ? await passwordSession(email, password) : null;
     if (!session) {
-      // shortcut: two wrong tries at the same moment can count as one; fine for a 5-try lock.
-      const failures = (lock?.failures ?? 0) + 1;
-      await admin.from('login_failures').upsert(
-        failures >= 5
-          ? { nickname, failures: 0, locked_until: new Date(Date.now() + 15 * 60_000).toISOString() }
-          : { nickname, failures, locked_until: null },
-      );
-      return json({ status: failures >= 5 ? 'locked' : 'wrong' });
+      const { data: locked } = await admin.rpc('login_failed', { p_nickname: nickname, p_source: source });
+      return json({ status: locked === true ? 'locked' : 'wrong' });
     }
-    if (lock) await admin.from('login_failures').delete().eq('nickname', nickname);
+    await admin.from('login_tries').delete().eq('nickname', nickname).eq('source', source);
+    await knowDevice(profile!.id as string);
     return json({ status: 'ok', ...session });
   }
 
@@ -347,6 +430,7 @@ Deno.serve(async (req) => {
       return json({ error: 'Could not make the account' }, 500);
     }
     await admin.from('signup_attempts').insert({ ip });
+    await knowDevice(created.user.id);
     const session = await passwordSession(email, password);
     // Made, but signing in hit a limit: the app logs in with the same nickname and password instead.
     if (!session) return json({ status: 'made_log_in' });
@@ -394,9 +478,19 @@ Deno.serve(async (req) => {
 
   // Rooms people started: note the ones with people in them, and close the ones left empty too long.
   type Tracked = { id: string; custom?: boolean; created_at?: string; active_at?: string | null; livekit_room_name: string };
+  // emptied_at: since when nobody has been in a room. Its invitations are hidden until someone is back.
+  async function noteEmpty(rows: Tracked[], people: Map<string, string[]>): Promise<void> {
+    const ids = (empty: boolean) => rows.filter((r) => ((people.get(r.livekit_room_name)?.length ?? 0) === 0) === empty).map((r) => r.id);
+    const [gone, back] = [ids(true), ids(false)];
+    await Promise.all([
+      gone.length > 0 ? admin.from('rooms').update({ emptied_at: new Date().toISOString() }).in('id', gone).is('emptied_at', null) : null,
+      back.length > 0 ? admin.from('rooms').update({ emptied_at: null }).in('id', back).not('emptied_at', 'is', null) : null,
+    ]);
+  }
   async function trackCustomRooms(rows: Tracked[], people: Map<string, string[]>): Promise<void> {
     const now = Date.now();
     const here = (r: Tracked) => people.get(r.livekit_room_name)?.length ?? 0;
+    if (!livekitDown) await noteEmpty(rows, people).catch(() => {});
     const active = rows.filter((r) => r.custom && here(r) > 0).map((r) => r.id);
     const ended = livekitDown ? [] : rows.filter((r) => customRoomEnded(r, here(r), now)).map((r) => r.id);
     await Promise.all([
@@ -427,35 +521,64 @@ Deno.serve(async (req) => {
   if (action === 'set_password') {
     const password = String(body.password ?? '');
     if (password.length < 8 || password.length > 72) return json({ error: 'Passwords are 8 to 72 characters' }, 400);
+    // Changing a password needs the one you have now, so a phone left open can't take an account over. Not
+    // after a "Forgot password" code or link in the last hour, or for an account that never had one.
+    if (user.email && !provedByEmail(authHeader)) {
+      const { data: has } = await admin.rpc('has_password', { p_user: user.id });
+      if (has !== false) {
+        const current = String(body.current ?? '');
+        if (!current) return json({ error: 'need_current' }, 403);
+        // Wrong ones are counted like wrong log-ins (login_tries), on their own count.
+        const count = { nickname: `pw:${user.id}`.slice(0, 20), source: `pw:${user.id}` };
+        const { data: lock } = await admin
+          .from('login_tries')
+          .select('source')
+          .eq('nickname', count.nickname)
+          .eq('source', count.source)
+          .gt('locked_until', new Date().toISOString())
+          .maybeSingle();
+        if (lock) return json({ error: 'locked' }, 403);
+        if (current.length > 72 || !(await passwordSession(user.email, current))) {
+          const { data: locked } = await admin.rpc('login_failed', { p_nickname: count.nickname, p_source: count.source });
+          return json({ error: locked === true ? 'locked' : 'wrong_current' }, 403);
+        }
+        await admin.from('login_tries').delete().eq('nickname', count.nickname).eq('source', count.source);
+      }
+    }
     const email = user.email || `${user.id}${LOGIN_ONLY_EMAIL}`;
     const { error } = await admin.auth.admin.updateUserById(user.id, user.email ? { password } : { password, email, email_confirm: true });
     if (error) return json({ error: 'Could not save the password' }, 500);
     // A new password signs the account out everywhere, so this phone gets a fresh sign-in.
     const session = await passwordSession(email, password);
     if (!session) return json({ error: 'Could not sign in again' }, 500);
+    await knowDevice(user.id);
     return json({ status: 'saved', ...session });
   }
 
   // --- list and stats: no voice, so no 18+ or nickname check needed beyond being signed in ---
   if (action === 'stats') {
+    const ringing = ringAgain().catch(() => {});
+    const edge = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (edge) edge.waitUntil(ringing);
     const { data: rooms } = await admin
       .from('rooms')
-      .select('id, livekit_room_name, door, custom, created_at, active_at')
+      .select('id, livekit_room_name, door, capacity, private, nightly_id, custom, created_at, active_at')
       .eq('status', 'open');
     const counted = (rooms ?? []).filter((r) => r.door !== 'support');
-    const people = await peopleOrNone(counted.map((r) => r.livekit_room_name as string));
+    const [people, avoid] = await Promise.all([peopleOrNone(counted.map((r) => r.livekit_room_name as string)), avoidList()]);
     await trackCustomRooms(counted as Tracked[], people);
     let total = 0;
     people.forEach((list) => (total += list.length));
-    return json({ people: total, rooms: people.size });
+    return json({ people: total, rooms: people.size, ...doorLights(counted.map((r) => ({ ...r, people: people.get(r.livekit_room_name as string) ?? [] })) as LitRoom[], user.id, avoid) });
   }
 
   // Is any trained host in a support room or online to open one? A yes/no only: never who, never how many.
   if (action === 'support') {
-    const [{ data: hostRows }, { data: rooms }] = await Promise.all([
+    const [{ data: hostRows }, { data: rooms }, avoid] = await Promise.all([
       admin.from('hosts').select('user_id'),
       // Group support rooms only: a host busy in a one-on-one isn't a room anyone can come into.
-      admin.from('rooms').select('livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      admin.from('rooms').select('id, livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      avoidList(),
     ]);
     const hostIds = new Set((hostRows ?? []).map((h) => h.user_id as string));
     const people = await peopleIn((rooms ?? []).map((r) => r.livekit_room_name as string)).catch(
@@ -463,17 +586,31 @@ Deno.serve(async (req) => {
     );
     let hostInRoom = false;
     people.forEach((list) => {
-      if (list.some((p) => hostIds.has(p))) hostInRoom = true;
+      // Only rooms this person could go into, the same as the list below and joining.
+      if (list.some((p) => hostIds.has(p)) && !list.some((p) => avoid.has(p))) hostInRoom = true;
     });
-    return json({ hostInRoom, iAmHost: hostIds.has(user.id) });
+    // For hosts: people left in a room without one, so the host who dropped (or another) can go back in.
+    let needsHost: { roomId: string; here: number } | null = null;
+    if (hostIds.has(user.id)) {
+      for (const r of rooms ?? []) {
+        const list = people.get(r.livekit_room_name as string) ?? [];
+        if (list.length > 0 && !list.some((p) => hostIds.has(p) || avoid.has(p)) && list.length > (needsHost?.here ?? 0)) {
+          needsHost = { roomId: r.id as string, here: list.length };
+        }
+      }
+    }
+    // Home's "Listeners are on now": someone to talk to in a room, or for one-on-one. Still only a yes or no.
+    const { data: online } = await supabase.rpc('list_one_on_one_hosts');
+    return json({ hostInRoom, iAmHost: hostIds.has(user.id), needsHost, listenersOn: hostInRoom || ((online ?? []) as unknown[]).length > 0 });
   }
 
   // Live support rooms for the support page: only rooms with a host in them, and only how many people,
   // never who (CLAUDE.md, Never list). The host's nickname and badge are shown: hosting is a public role.
   if (action === 'support_rooms') {
-    const [{ data: hostRows }, { data: rooms }] = await Promise.all([
+    const [{ data: hostRows }, { data: rooms }, avoid] = await Promise.all([
       admin.from('host_profiles').select('user_id, kind'),
       admin.from('rooms').select('id, title, capacity, livekit_room_name').eq('status', 'open').eq('door', 'support').eq('kind', 'hosted').eq('private', false),
+      avoidList(),
     ]);
     const badge = new Map((hostRows ?? []).map((h) => [h.user_id as string, h.kind as string]));
     const { data: allHosts } = await admin.from('hosts').select('user_id');
@@ -486,6 +623,8 @@ Deno.serve(async (req) => {
       const people = await service.listParticipants(r.livekit_room_name as string).catch(() => []);
       const host = people.find((p) => hostIds.has(p.identity));
       if (!host) continue;
+      // The same check as joining and the other room lists: rooms with someone blocked, either way, aren't listed.
+      if (people.some((p) => avoid.has(p.identity))) continue;
       list.push({
         id: r.id,
         title: r.title ?? 'Someone to talk to',
@@ -529,6 +668,33 @@ Deno.serve(async (req) => {
     return json({ rooms: list });
   }
 
+  // Who was in the room when this person's report was sent, for the Circles team (not support rooms, whose
+  // people are never listed, and only for someone who is in the room themselves).
+  async function saveWhoWasHere(roomId: string | null): Promise<void> {
+    if (!roomId) return;
+    const { data: where } = await admin.from('rooms').select('id, livekit_room_name').eq('id', roomId).neq('door', 'support').maybeSingle();
+    if (!where) return;
+    const people = await service.listParticipants(where.livekit_room_name as string).catch(() => []);
+    if (!people.some((p) => p.identity === user.id)) return;
+    const { data: mine } = await admin
+      .from('reports')
+      .select('id')
+      .eq('reporter_id', user.id)
+      .eq('room_id', roomId)
+      .in('status', ['open', 'reviewing'])
+      .gte('updated_at', new Date(Date.now() - 5 * 60_000).toISOString())
+      .order('updated_at', { ascending: false })
+      .limit(1);
+    if (!mine || mine.length === 0) return;
+    const here = people.filter((p) => p.identity !== user.id).map((p) => ({ id: p.identity, name: (p.name ?? '').slice(0, 20) }));
+    await admin.from('reports').update({ here }).eq('id', mine[0].id);
+  }
+
+  if (action === 'report_here') {
+    await saveWhoWasHere(String(body.roomId ?? '')).catch(() => {});
+    return json({ status: 'ok' });
+  }
+
   // Raise or lower your own hand, in a room you're in right now. The server sets it, so a hand is the
   // only thing a person can change about themselves in a room.
   if (action === 'hand') {
@@ -563,13 +729,183 @@ Deno.serve(async (req) => {
     return json({ status: 'ok' });
   }
 
-  // A trained host looks after a room: lower someone's hand ("Not now" or "Let in"), mute them (they can
-  // unmute themselves), or remove them (they can't come back into this room while it's open).
+  // Lock-screen alerts through Expo's push service (it passes them on to Firebase for Android).
+  // Phones that no longer have Circles are forgotten. Returns how many phones' alerts were accepted.
+  async function sendAlerts(userIds: string[], body: string, data: Record<string, unknown>): Promise<number> {
+    // Me › Notifications: people who turned this kind of alert off don't get it.
+    const pref = data.about === 'message' ? 'messages' : data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
+    if (pref) {
+      const { data: off } = await admin.from('notification_prefs').select('user_id').in('user_id', userIds).eq(pref, false);
+      const skip = new Set((off ?? []).map((r) => r.user_id as string));
+      userIds = userIds.filter((id) => !skip.has(id));
+      if (userIds.length === 0) return 0;
+    }
+    const { data: rows } = await admin.from('push_tokens').select('token').in('user_id', userIds);
+    const messages = (rows ?? []).map((r) => ({
+      to: r.token as string,
+      title: 'Circles',
+      body,
+      data,
+      sound: 'default',
+      channelId: data.kind === 'danger' ? 'danger' : 'invitations',
+      priority: 'high',
+    }));
+    if (messages.length === 0) return 0;
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(messages.slice(0, 100)),
+      signal: AbortSignal.timeout(5000),
+    });
+    const out = (await res.json().catch(() => null)) as { data?: { status?: string; details?: { error?: string } }[] } | null;
+    const gone = (out?.data ?? []).flatMap((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? [messages[i].to] : []));
+    if (gone.length > 0) await admin.from('push_tokens').delete().in('token', gone);
+    return (out?.data ?? []).filter((t) => t?.status === 'ok').length;
+  }
+
+  // --- the danger button (docs/BUILD_NOTES.md part 24): always allowed, even for a paused account ---
+  const isPerson = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+
+  // Tries the team's phones once. Lock screens can be seen by others, so the alert names nobody.
+  // Only the first of two calls at the same moment sends.
+  // Someone on the team who is the danger themselves is never told.
+  async function sendDanger(id: string, sends: number): Promise<boolean> {
+    const { data: mine } = await admin
+      .from('danger_alerts')
+      .update({ sends: sends + 1, last_send_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('sends', sends)
+      .select('id, threat_id');
+    if (!mine || mine.length === 0) return false;
+    const { data: team } = await admin.from('team_members').select('user_id');
+    const ids = (team ?? []).map((t) => t.user_id as string).filter((t) => t !== mine[0].threat_id);
+    const body = sends === 0 ? 'Someone pressed danger. Open Circles now.' : 'Still waiting: someone pressed danger. Open Circles now.';
+    const phones = ids.length > 0 ? await sendAlerts(ids, body, { kind: 'danger' }).catch(() => 0) : 0;
+    if (phones === 0) return false;
+    await admin.from('danger_alerts').update({ alerted_at: new Date().toISOString() }).eq('id', id).is('alerted_at', null);
+    return true;
+  }
+
+  // Saves the report and the alert, then alerts the team. The alert goes out even if the report can't
+  // be saved. Null when neither could be.
+  async function raiseDanger(opts: { roomId: string | null; atRiskId: string; threatId: string | null; details: string }) {
+    const about = opts.threatId ?? (opts.atRiskId !== user.id ? opts.atRiskId : null);
+    const { data: named } = about ? await admin.from('profiles').select('nickname').eq('id', about).maybeSingle() : { data: null };
+    const aboutName = (named?.nickname as string | undefined)?.slice(0, 20) ?? null;
+    await supabase
+      .rpc('submit_report', { p_reported: about, p_reported_name: aboutName, p_room: opts.roomId, p_reason: 'danger', p_details: opts.details })
+      .then(() => {}, () => {});
+    await saveWhoWasHere(opts.roomId).catch(() => {});
+    // Pressed again a moment later about the same thing: the same alert.
+    let again = admin
+      .from('danger_alerts')
+      .select('id, alerted_at, sends')
+      .eq('presser_id', user.id)
+      .eq('at_risk_id', opts.atRiskId)
+      .is('mistake_at', null)
+      .is('done_at', null)
+      .gte('created_at', new Date(Date.now() - 2 * 60_000).toISOString());
+    again = opts.threatId ? again.eq('threat_id', opts.threatId) : again.is('threat_id', null);
+    const { data: same } = await again.order('created_at', { ascending: false }).limit(1);
+    if (same && same.length > 0) return { id: same[0].id as string, alerted: !!same[0].alerted_at, trying: (same[0].sends as number) < MAX_SENDS };
+    const { count } = await admin
+      .from('danger_alerts')
+      .select('id', { count: 'exact', head: true })
+      .eq('presser_id', user.id)
+      .gte('created_at', new Date(Date.now() - 60 * 60_000).toISOString());
+    // More than 10 in an hour are saved but ring no phone, so one person can't drown out the rest.
+    const quiet = (count ?? 0) >= 10;
+    const { data: made, error } = await admin
+      .from('danger_alerts')
+      .insert({
+        presser_id: user.id,
+        at_risk_id: opts.atRiskId,
+        threat_id: opts.threatId,
+        threat_nickname: opts.threatId ? aboutName : null,
+        room_id: opts.roomId,
+        sends: quiet ? MAX_SENDS : 0,
+      })
+      .select('id')
+      .single();
+    if (error || !made) return null;
+    return { id: made.id as string, alerted: quiet ? false : await sendDanger(made.id as string, 0), trying: !quiet };
+  }
+
+  // Alerts nobody has seen ring again from anyone's app asking who is online, so it doesn't depend on
+  // the phone of the person who pressed.
+  async function ringAgain() {
+    const { data: waiting } = await admin
+      .from('danger_alerts')
+      .select('id, sends')
+      .is('seen_at', null)
+      .is('mistake_at', null)
+      .is('done_at', null)
+      .lt('sends', MAX_SENDS)
+      .gte('created_at', new Date(Date.now() - 30 * 60_000).toISOString())
+      .lt('last_send_at', new Date(Date.now() - RESEND_MS).toISOString())
+      .limit(5);
+    for (const a of waiting ?? []) await sendDanger(a.id as string, a.sends as number);
+  }
+
+  if (action === 'danger') {
+    const wanted = typeof body.roomId === 'string' && body.roomId.length <= 64 ? body.roomId : null;
+    const { data: where } = wanted ? await admin.from('rooms').select('id').eq('id', wanted).maybeSingle() : { data: null };
+    // Someone who has just deleted their account is left out, never a reason to refuse.
+    const asked = [body.atRiskId, body.threatId].filter(isPerson);
+    const { data: real } = asked.length > 0 ? await admin.from('profiles').select('id').in('id', asked) : { data: [] };
+    const known = new Set((real ?? []).map((p) => p.id as string));
+    const atRiskId = isPerson(body.atRiskId) && known.has(body.atRiskId) ? body.atRiskId : user.id;
+    const threatId = isPerson(body.threatId) && known.has(body.threatId) && body.threatId !== user.id ? body.threatId : null;
+    const said = typeof body.details === 'string' ? body.details.trim().slice(0, 400) : '';
+    const first = threatId ? 'Pressed danger: this person is the danger.' : atRiskId === user.id ? 'Pressed danger for themselves.' : 'Pressed danger: this person may be in danger.';
+    const raised = await raiseDanger({ roomId: (where?.id as string | undefined) ?? null, atRiskId, threatId, details: said ? `${first} ${said}` : first });
+    if (!raised) return json({ error: 'Could not tell the team' }, 500);
+    return json(raised);
+  }
+
+  if (action === 'danger_status' || action === 'danger_update') {
+    const { data: alert } = isPerson(body.id)
+      ? await admin.from('danger_alerts').select('id, sends, last_send_at, alerted_at, seen_at, mistake_at, done_at').eq('id', body.id).eq('presser_id', user.id).maybeSingle()
+      : { data: null };
+    if (!alert) return json({ error: 'Not found' }, 404);
+    if (action === 'danger_update') {
+      let change: Record<string, unknown> | null = null;
+      if (body.mistake === true) change = { mistake_at: new Date().toISOString() };
+      else if (isPerson(body.threatId) && body.threatId !== user.id) {
+        const { data: threat } = await admin.from('profiles').select('nickname').eq('id', body.threatId).maybeSingle();
+        if (threat) change = { threat_id: body.threatId, threat_nickname: String(threat.nickname).slice(0, 20) };
+      }
+      if (!change) return json({ error: 'Nothing to change' }, 400);
+      const { error } = await admin.from('danger_alerts').update(change).eq('id', alert.id);
+      if (error) return json({ error: 'Could not save that' }, 500);
+      return json({ status: 'ok' });
+    }
+    // Nobody has looked yet: the phones ring again every minute, a few times, while the page is open.
+    let alerted = !!alert.alerted_at;
+    const waited = !alert.last_send_at || Date.now() - Date.parse(alert.last_send_at as string) >= RESEND_MS;
+    if (!alert.seen_at && !alert.mistake_at && !alert.done_at && (alert.sends as number) < MAX_SENDS && waited) {
+      alerted = (await sendDanger(alert.id as string, alert.sends as number)) || alerted;
+    }
+    return json({ alerted, seen: !!alert.seen_at || !!alert.done_at, trying: (alert.sends as number) < MAX_SENDS });
+  }
+
+  if (action === 'danger_test') {
+    const { data: teamRow } = await admin.from('team_members').select('user_id').eq('user_id', user.id).maybeSingle();
+    if (!teamRow) return json({ error: 'Only for the Circles team' }, 403);
+    return json({ phones: await sendAlerts([user.id], 'Test: danger alerts reach this phone.', { kind: 'danger' }).catch(() => 0) });
+  }
+
+  // Looking after a room: lower someone's hand ("Not now" or "Let in"), mute them (they can unmute
+  // themselves), or remove them (they can't come back into this room while it's open). In support rooms
+  // that's a trained host; in the other rooms, whoever started the room. A trained host is a guest there.
   if (action === 'host') {
-    const { data: hostRow } = await admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle();
-    if (!hostRow) return json({ error: 'Only trained hosts can do this' }, 403);
-    const { data: hostRoom } = await admin.from('rooms').select('id, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle();
+    const [{ data: hostRow }, { data: hostRoom }] = await Promise.all([
+      admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle(),
+      admin.from('rooms').select('id, door, custom, created_by, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle(),
+    ]);
     if (!hostRoom) return json({ error: 'Room not found' }, 404);
+    const mayHost = hostRoom.door === 'support' ? !!hostRow : !!hostRoom.custom && hostRoom.created_by === user.id;
+    if (!mayHost) return json({ error: 'Only the person looking after this room can do this' }, 403);
     const personId = String(body.personId ?? '');
     const act = String(body.act ?? '');
     try {
@@ -583,7 +919,8 @@ Deno.serve(async (req) => {
     } catch {
       return json({ error: 'They are not in this room' }, 409);
     }
-    const { data: otherHost } = await admin.from('hosts').select('user_id').eq('user_id', personId).maybeSingle();
+    const { data: otherHost } =
+      hostRoom.door === 'support' ? await admin.from('hosts').select('user_id').eq('user_id', personId).maybeSingle() : { data: null };
     if (otherHost || personId === user.id) return json({ error: 'Not for hosts' }, 403);
     if (act === 'lower') {
       const now = String(Date.now());
@@ -595,20 +932,11 @@ Deno.serve(async (req) => {
       if (mic) await service.mutePublishedTrack(hostRoom.livekit_room_name, personId, mic.sid, true);
       return json({ status: 'ok' });
     }
-    // "May be in danger": an urgent report for the team. The host's phone also opens the help sheet on
-    // the person's phone (a message only they receive).
+    // "May be in danger", from apps that don't have the danger page yet: the same alert.
     if (act === 'escalate') {
-      const { error } = await admin.from('reports').insert({
-        reporter_id: user.id,
-        reported_user_id: personId,
-        reported_nickname: target.name?.slice(0, 20) ?? null,
-        room_id: hostRoom.id,
-        reason: 'danger',
-        details: 'A host flagged that this person may be in danger.',
-        urgent: true,
-      });
-      if (error) return json({ error: 'Could not tell the team' }, 500);
-      return json({ status: 'ok' });
+      const raised = await raiseDanger({ roomId: hostRoom.id as string, atRiskId: personId, threatId: null, details: 'A host pressed danger: this person may be in danger.' });
+      if (!raised) return json({ error: 'Could not tell the team' }, 500);
+      return json({ status: 'ok', ...raised });
     }
     if (act === 'remove') {
       const reason = ['unkind', 'sexual', 'spam', 'off_topic', 'other'].includes(String(body.reason)) ? String(body.reason) : null;
@@ -629,6 +957,76 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown host action' }, 400);
   }
 
+  // A one-on-one, for the two people in it only. 'sync' counts who is there: the clock stops while one of
+  // them is missing, and a session whose time is up closes. 'end' closes it for both.
+  if (action === 'session') {
+    const roomId = String(body.roomId ?? '');
+    const { data: mine } = await admin
+      .from('one_on_one_requests')
+      .select('id')
+      .eq('room_id', roomId)
+      .eq('status', 'accepted')
+      .or(`user_id.eq.${user.id},host_id.eq.${user.id}`)
+      .maybeSingle();
+    const { data: sessionRoom } = mine
+      ? await admin.from('rooms').select('id, livekit_room_name').eq('id', roomId).maybeSingle()
+      : { data: null };
+    if (!mine || !sessionRoom) return json({ error: 'This room has ended', status: 'ended' }, 410);
+    if (body.act === 'end') {
+      await admin.from('one_on_one_requests').update({ ended_at: new Date().toISOString() }).eq('id', mine.id).is('ended_at', null);
+    }
+    let here = 0;
+    try {
+      here = (await service.listParticipants(sessionRoom.livekit_room_name as string)).length;
+    } catch {
+      // Nobody is in it (LiveKit forgets empty rooms), or LiveKit can't be reached: the clock waits.
+    }
+    const { data: rows, error } = await admin.rpc('sync_one_on_one', { p_room: roomId, p_here: here });
+    const now = (rows as { seconds_left: number; paused: boolean; danger: boolean; open: boolean }[] | null)?.[0];
+    if (error || !now) return json({ error: 'Could not check the session' }, 500);
+    if (!now.open) {
+      await admin.from('rooms').update({ status: 'closed' }).eq('id', roomId);
+      await service.deleteRoom(sessionRoom.livekit_room_name as string).catch(() => {});
+    }
+    return json({ status: 'ok', secondsLeft: now.seconds_left, paused: now.paused, danger: now.danger, open: now.open });
+  }
+
+  // "End the room": a trained host closes their support room for everyone, after the goodbye their app
+  // gave people. Only from inside it.
+  if (action === 'end_room') {
+    const [{ data: hostRow }, { data: endRoom }] = await Promise.all([
+      admin.from('hosts').select('user_id').eq('user_id', user.id).maybeSingle(),
+      admin.from('rooms').select('id, door, kind, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle(),
+    ]);
+    if (!hostRow || !endRoom || endRoom.door !== 'support' || endRoom.kind !== 'hosted') return json({ error: 'Only the host can end this room' }, 403);
+    try {
+      await service.getParticipant(endRoom.livekit_room_name, user.id);
+    } catch {
+      return json({ error: 'You are not in this room' }, 409);
+    }
+    await admin.from('rooms').update({ status: 'closed' }).eq('id', endRoom.id);
+    await service.deleteRoom(endRoom.livekit_room_name).catch(() => {});
+    return json({ status: 'ok' });
+  }
+
+  // Someone left a room people started: once nobody is in it, its invitations stop saying "going on now".
+  if (action === 'left') {
+    const { data: leftRoom } = await admin
+      .from('rooms')
+      .select('id, custom, created_at, active_at, livekit_room_name')
+      .eq('id', String(body.roomId ?? ''))
+      .neq('door', 'support')
+      .maybeSingle();
+    if (leftRoom) {
+      const name = leftRoom.livekit_room_name as string;
+      const people = await peopleOrNone([name]);
+      // The person leaving may still be counted for a moment.
+      people.set(name, (people.get(name) ?? []).filter((p) => p !== user.id));
+      if (!livekitDown) await noteEmpty([leftRoom as Tracked], people);
+    }
+    return json({ status: 'ok' });
+  }
+
   if (
     action !== 'match' &&
     action !== 'join' &&
@@ -636,7 +1034,10 @@ Deno.serve(async (req) => {
     action !== 'schedule' &&
     action !== 'go_in' &&
     action !== 'invite' &&
-    action !== 'one_on_one_request'
+    action !== 'one_on_one_request' &&
+    action !== 'booking' &&
+    action !== 'room_message' &&
+    action !== 'message_alert'
   ) {
     return json({ error: 'Unknown action' }, 400);
   }
@@ -656,37 +1057,18 @@ Deno.serve(async (req) => {
     return json({ error: 'Circles is for adults' }, 403);
   }
 
-  // Lock-screen alerts through Expo's push service (it passes them on to Firebase for Android).
-  // Phones that no longer have Circles are forgotten.
-  async function sendAlerts(userIds: string[], body: string, data: Record<string, unknown>) {
-    // Me › Notifications: people who turned this kind of alert off don't get it.
-    const pref = data.kind === 'invitation' ? 'invitations' : data.kind === 'one_on_one_request' ? 'host_requests' : null;
-    if (pref) {
-      const { data: off } = await admin.from('notification_prefs').select('user_id').in('user_id', userIds).eq(pref, false);
-      const skip = new Set((off ?? []).map((r) => r.user_id as string));
-      userIds = userIds.filter((id) => !skip.has(id));
-      if (userIds.length === 0) return;
-    }
-    const { data: rows } = await admin.from('push_tokens').select('token').in('user_id', userIds);
-    const messages = (rows ?? []).map((r) => ({
-      to: r.token as string,
-      title: 'Circles',
-      body,
-      data,
-      sound: 'default',
-      channelId: 'invitations',
-      priority: 'high',
-    }));
-    if (messages.length === 0) return;
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(messages.slice(0, 100)),
-      signal: AbortSignal.timeout(5000),
-    });
-    const out = (await res.json().catch(() => null)) as { data?: { details?: { error?: string } }[] } | null;
-    const gone = (out?.data ?? []).flatMap((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? [messages[i].to] : []));
-    if (gone.length > 0) await admin.from('push_tokens').delete().in('token', gone);
+  // Alerts go out after the reply where the server allows it, and one that fails is only a missed nudge.
+  async function inBackground(work: Promise<unknown>): Promise<void> {
+    const quiet = work.catch(() => {});
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (runtime) runtime.waitUntil(quiet);
+    else await quiet;
+  }
+
+  // The app's words for why asking or booking didn't work. 'too_many 240' carries the seconds to wait.
+  function askCode(message: string): string {
+    const many = message.match(/too_many \d+/)?.[0];
+    return many ?? ['not_available', 'already_waiting', 'too_many', 'payment_needed', 'not_yet', 'ended'].find((c) => message.includes(c)) ?? 'other';
   }
 
   // Ask a host for one-on-one (CIRCLES_INTENT.md › Support). The database checks everything (trusted,
@@ -697,17 +1079,65 @@ Deno.serve(async (req) => {
     // Codes go back as the error text only (400): the app's own room errors key off status and 409.
     if (!hostId) return json({ error: 'not_available' }, 400);
     const { data: id, error } = await supabase.rpc('request_one_on_one', { p_host: hostId });
-    if (error) {
-      const code = ['not_available', 'already_waiting', 'too_many', 'payment_needed'].find((c) => error.message.includes(c)) ?? 'other';
-      return json({ error: code }, code === 'other' ? 500 : 400);
-    }
-    const alert = sendAlerts([hostId], 'Someone asked you for a one-on-one. Open Hosting to answer.', { kind: 'one_on_one_request' }).catch(() => {
-      // They still see it in Hosting while the request waits.
-    });
-    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-    if (runtime) runtime.waitUntil(alert);
-    else await alert;
+    if (error) return json({ error: askCode(error.message) }, askCode(error.message) === 'other' ? 500 : 400);
+    // They still see it in Hosting while the request waits.
+    await inBackground(sendAlerts([hostId], 'Someone asked you for a one-on-one. Open Hosting to answer.', { kind: 'one_on_one_request' }));
     return json({ status: 'ok', id });
+  }
+
+  // A set time with a host ("See Miriam again"). The database checks everything; this adds an alert for the
+  // other person. Lock screens can be seen by others, so it never says what the time was for.
+  if (action === 'booking') {
+    const timeId = typeof body.timeId === 'string' && /^[0-9a-f-]{36}$/i.test(body.timeId) ? body.timeId : null;
+    if (!timeId) return json({ error: 'not_available' }, 400);
+    const cancel = body.act === 'cancel';
+    const { data: tell, error } = await supabase.rpc(cancel ? 'cancel_host_time' : 'book_host_time', { p_id: timeId });
+    if (error) return json({ error: askCode(error.message) }, askCode(error.message) === 'other' ? 500 : 400);
+    if (typeof tell === 'string') {
+      const words = cancel ? 'A time you had was cancelled. Open Circles to see.' : 'Someone booked a time with you. Open Hosting to see.';
+      await inBackground(sendAlerts([tell], words, { kind: cancel ? 'booking_cancelled' : 'one_on_one_request' }));
+    }
+    return json({ status: 'ok' });
+  }
+
+  // --- private messages (docs/design/pages/private-messages.md) ---
+  // Someone you aren't friends with can be written to only while you're both in the same room, any kind of
+  // room (Sammy, 2026-12-25). LiveKit says who is in it at this moment; the database checks everything else.
+  // To turn it off behind a door, take that door out of this list.
+  const MESSAGE_DOORS: string[] = ['talk', 'play', 'learn', 'support'];
+  if (action === 'room_message') {
+    if (!isPerson(body.to) || !isPerson(body.key) || typeof body.text !== 'string') return json({ error: 'Bad request' }, 400);
+    const { data: at } = await admin.from('rooms').select('door, livekit_room_name').eq('id', String(body.roomId ?? '')).maybeSingle();
+    let here: string[] = [];
+    if (at && MESSAGE_DOORS.includes(at.door as string)) {
+      try {
+        here = (await peopleIn([at.livekit_room_name])).get(at.livekit_room_name) ?? [];
+      } catch {
+        return json({ error: 'Could not reach the room' }, 503);
+      }
+    }
+    // The same answer whichever of the two isn't there. Unless it went already and only the answer got lost.
+    if (!here.includes(user.id) || !here.includes(body.to)) {
+      const { data: went } = await admin.from('private_messages').select('id, no, created_at').eq('from_id', user.id).eq('key', body.key).maybeSingle();
+      return json(went ? { id: went.id, no: went.no, at: went.created_at } : { code: 'left' });
+    }
+    const { data: made, error } = await admin.rpc('send_room_message', { p_from: user.id, p_to: body.to, p_text: body.text, p_key: body.key });
+    if (error) {
+      const code = ['closed', 'empty', 'too_fast', 'too_many', 'wait_for_answer'].find((c) => error.message.includes(c));
+      return code ? json({ code }) : json({ error: 'Could not send' }, 500);
+    }
+    return json(made);
+  }
+
+  // A friend's message just went (the app sends those straight to the database): ring their phone, if it's
+  // time to. It goes out as a kind every version of the app knows: an older one opens People, a newer one the
+  // chat itself. The words never leave the app, because anyone can see a lock screen. Messages in a room ring
+  // nobody: they show in the room.
+  if (action === 'message_alert') {
+    if (!isPerson(body.to)) return json({ error: 'Bad request' }, 400);
+    const { data: due } = await admin.rpc('private_alert_due', { p_from: user.id, p_to: body.to });
+    if (due === true) await inBackground(sendAlerts([body.to], `${nickname} sent you a message`, { kind: 'invitation', about: 'message', from: user.id, name: nickname }));
+    return json({ status: 'ok' });
   }
 
   // Invite people to the room you're in, a scheduled room, or a group you're in. Only people who saved
@@ -746,7 +1176,7 @@ Deno.serve(async (req) => {
     // others, so a private room is only "a private room" (notifications.md); groups keep their name.
     const invited = Array.isArray(newlyInvited) ? (newlyInvited as string[]) : [];
     if (invited.length > 0) {
-      const alert = (async () => {
+      const alert = async () => {
         const { data: named } = roomId
           ? await admin.from('rooms').select('title, private').eq('id', roomId).maybeSingle()
           : scheduledId
@@ -754,12 +1184,9 @@ Deno.serve(async (req) => {
             : await admin.from('groups').select('title:name').eq('id', groupId).maybeSingle();
         const what = (named as { private?: boolean } | null)?.private ? 'a private room' : ((named?.title as string | undefined) ?? 'a room');
         await sendAlerts(invited, `${nickname} invited you to ${what}`, { kind: 'invitation' });
-      })().catch(() => {
-        // An alert that can't be sent is only a missed nudge: the invitation is still in Groups.
-      });
-      const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-      if (runtime) runtime.waitUntil(alert);
-      else await alert;
+      };
+      // One that can't be sent is only a missed nudge: the invitation is still in People.
+      await inBackground(alert());
     }
     // Never how many went out: that would hint at who saved you, or who left Circles.
     return json({ status: 'ok' });
@@ -857,10 +1284,12 @@ Deno.serve(async (req) => {
   // last for ever; a few hours covers the room it happened in).
   const { data: removalRows } = await admin
     .from('room_removals')
-    .select('room_id, reason')
+    .select('room_id, reason, by_host')
     .eq('user_id', user.id)
     .gte('created_at', new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString());
   const removedFrom = new Set((removalRows ?? []).map((r) => r.room_id as string));
+  // Every support room is a new one, so there the host counts, not the room: nobody comes straight back in.
+  const removedBy = new Map((removalRows ?? []).map((r) => [r.by_host as string, r.reason as string]));
   const removedWhy = new Map((removalRows ?? []).map((r) => [r.room_id as string, r.reason as string]));
 
   type RoomRow = {
@@ -877,11 +1306,16 @@ Deno.serve(async (req) => {
     language?: string | null;
     level?: string | null;
     kind?: string;
+    private?: boolean;
+    created_by?: string | null;
+    live_at?: string | null;
+    nightly_id?: string | null;
     livekit_room_name: string;
   };
-  const ROOM_FIELDS = 'id, door, mood, topic, language, level, title, capacity, status, custom, kind, created_at, active_at, livekit_room_name';
-  // A one-on-one: when its time is up (only for the two people in it).
-  let sessionEndsAt: string | null = null;
+  const ROOM_FIELDS = 'id, nightly_id, door, mood, topic, language, level, title, capacity, status, custom, private, kind, created_by, live_at, created_at, active_at, livekit_room_name';
+  // A one-on-one: how long is left (only for the two people in it).
+  type Session = { seconds_left: number; paused: boolean; danger: boolean; open: boolean; request_id: string };
+  let session = null as Session | null;
   let room: RoomRow | null = null;
 
   if (action === 'create') {
@@ -938,13 +1372,17 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (!s || s.cancelled) return json({ error: 'This room has ended', status: 'ended' }, 410);
     // Someone Sammy removed: their rooms don't open.
-    const { data: hostBan } = await admin.from('bans').select('until').eq('user_id', s.created_by).maybeSingle();
+    const { data: hostBan } = s.created_by
+      ? await admin.from('bans').select('until').eq('user_id', s.created_by).maybeSingle()
+      : { data: null };
     if (hostBan && (!hostBan.until || Date.parse(hostBan.until as string) > Date.now())) {
       return json({ error: 'This room has ended', status: 'ended' }, 410);
     }
+    let nightly = false;
     if (s.group_id) {
-      const { data: g } = await admin.from('groups').select('ended_at').eq('id', s.group_id).maybeSingle();
+      const { data: g } = await admin.from('groups').select('ended_at, nightly').eq('id', s.group_id).maybeSingle();
       if (!g || g.ended_at) return json({ error: 'This room has ended', status: 'ended' }, 410);
+      nightly = !!g.nightly;
     }
     // Private ones: only the person who set it, its regulars, people with a reminder for it, and people invited.
     if (s.private && s.created_by !== user.id) {
@@ -967,7 +1405,22 @@ Deno.serve(async (req) => {
     if (window === 'not_yet') return json({ error: 'Not open yet', status: 'not_yet', startsAt: s.starts_at }, 409);
     if (window === 'ended') return json({ error: 'This room has ended', status: 'ended' }, 410);
 
-    if (s.room_id) {
+    if (nightly) {
+      // The nightly hour: as many rooms as it takes. The database picks, one person at a time, so a rush at
+      // 9 pm fills one room before the next opens and nobody is left on their own (nightly_room).
+      const { data: open } = await admin.from('rooms').select('id, livekit_room_name').eq('nightly_id', s.id).eq('status', 'open');
+      const people = await peopleOrNone((open ?? []).map((r) => r.livekit_room_name as string));
+      const { data: id, error } = await admin.rpc('nightly_room', {
+        p_scheduled: s.id,
+        p_user: user.id,
+        p_here: Object.fromEntries((open ?? []).map((r) => [r.id, people.get(r.livekit_room_name as string) ?? []])),
+        p_avoid: [...avoid],
+        p_removed: [...removedFrom],
+      });
+      const { data } = error ? { data: null } : await admin.from('rooms').select(ROOM_FIELDS).eq('id', id as string).maybeSingle();
+      if (!data) return json({ error: 'Could not open a room' }, 500);
+      room = data as RoomRow;
+    } else if (s.room_id) {
       const { data } = await admin.from('rooms').select(ROOM_FIELDS).eq('id', s.room_id).maybeSingle();
       if (data && data.status === 'open') room = data as RoomRow;
     }
@@ -1031,17 +1484,20 @@ Deno.serve(async (req) => {
     // time is up. Anything else looks like a room that has ended (CLAUDE.md, Never list).
     if (!data || data.status !== 'open') return json({ error: 'This room has ended', status: 'ended' }, 410);
     if (data.kind === 'one_on_one') {
-      const { data: session } = await admin
+      const { data: mine } = await admin
         .from('one_on_one_requests')
-        .select('ends_at')
+        .select('id')
         .eq('room_id', data.id)
         .eq('status', 'accepted')
         .or(`user_id.eq.${user.id},host_id.eq.${user.id}`)
         .maybeSingle();
-      if (!session?.ends_at || Date.parse(session.ends_at as string) <= Date.now()) {
-        return json({ error: 'This room has ended', status: 'ended' }, 410);
+      if (mine) {
+        const there = (await peopleOrNone([data.livekit_room_name as string])).get(data.livekit_room_name as string) ?? [];
+        const both = there.some((p) => p !== user.id) ? 2 : 1;
+        const { data: rows } = await admin.rpc('sync_one_on_one', { p_room: data.id, p_here: both });
+        session = (rows as Session[] | null)?.[0] ?? null;
       }
-      sessionEndsAt = session.ends_at as string;
+      if (!session?.open) return json({ error: 'This room has ended', status: 'ended' }, 410);
     } else if (data.door === 'support' && !isHost && (data.kind !== 'hosted' || data.private)) {
       return json({ error: 'This room has ended', status: 'ended' }, 410);
     }
@@ -1057,6 +1513,8 @@ Deno.serve(async (req) => {
     const others = people.filter((p: string) => p !== user.id);
     if (others.length >= room.capacity) return json({ error: 'This room is full' }, 409);
     if (others.some((p: string) => avoid.has(p))) return json({ error: 'This room is full' }, 409);
+    const removedHere = room.door === 'support' ? others.find((p: string) => removedBy.has(p)) : undefined;
+    if (removedHere) return json({ error: "You can't rejoin this room", status: 'removed', reason: removedBy.get(removedHere) ?? null }, 403);
     if (room.door === 'support' && room.kind !== 'one_on_one' && !isHost && !others.some((p: string) => hosts.has(p))) {
       return json({ error: 'No host here right now', status: 'no_host' }, 409);
     }
@@ -1089,7 +1547,7 @@ Deno.serve(async (req) => {
       door,
       mood,
       me: user.id,
-      avoid,
+      avoid: door === 'support' ? new Set([...avoid, ...removedBy.keys()]) : avoid,
       hosts,
       excludeRoomId: typeof body.excludeRoomId === 'string' ? body.excludeRoomId : undefined,
       removedFrom,
@@ -1105,16 +1563,21 @@ Deno.serve(async (req) => {
     } else {
       // Reuse an empty room of the same kind before opening a new one.
       const newMood: Mood | null = door === 'talk' ? (mood ?? 'chat') : null;
-      const empty = candidates.find(
+      // Not for support: each time a host opens one it's a new room, with its own start and its own count.
+      const empty = door === 'support' ? undefined : candidates.find(
         (c) =>
           c.people.length === 0 &&
           !c.custom &&
           !removedFrom.has(c.id) &&
           c.id !== body.excludeRoomId &&
           (c.mood ?? (door === 'talk' ? 'chat' : null)) === newMood &&
-          (door !== 'learn' || (c.language === language && c.level === level)) &&
-          (door !== 'support' || isHost),
+          (door !== 'learn' || (c.language === language && c.level === level)),
       );
+      // The support rooms from before, with nobody left in them, are over.
+      if (door === 'support' && !livekitDown) {
+        const over = candidates.filter((c) => c.people.length === 0).map((c) => c.id);
+        if (over.length > 0) await admin.from('rooms').update({ status: 'closed' }).in('id', over);
+      }
       if (empty) {
         room = all.find((r) => r.id === empty.id) ?? null;
       } else {
@@ -1143,15 +1606,20 @@ Deno.serve(async (req) => {
   }
 
   if (!room) return json({ error: 'Could not find a room' }, 500);
-  if (room.custom) await admin.from('rooms').update({ active_at: new Date().toISOString() }).eq('id', room.id);
+  if (room.custom) await admin.from('rooms').update({ active_at: new Date().toISOString(), emptied_at: null }).eq('id', room.id);
 
   // A support room with a host that reaches 3 people counts as a room hosted, once per room and day
   // (support_host_sessions; one-on-one unlocks at 5 for trained listeners).
+  // From then on the room has started: it may finish even when people go (src/rooms/phase.ts).
+  let started = false;
   if (room.door === 'support' && room.kind === 'hosted') {
     const here = (await peopleOrNone([room.livekit_room_name])).get(room.livekit_room_name) ?? [];
     const everyone = [...new Set([...here, user.id])];
     const hostsHere = everyone.filter((p) => hosts.has(p));
+    started = !!room.live_at && everyone.length >= 2;
     if (everyone.length >= 3 && hostsHere.length > 0) {
+      started = true;
+      if (!room.live_at) await admin.from('rooms').update({ live_at: new Date().toISOString() }).eq('id', room.id);
       await admin
         .from('support_host_sessions')
         .upsert(hostsHere.map((h) => ({ host_id: h, room_id: room!.id })), { onConflict: 'host_id,room_id,on_day', ignoreDuplicates: true })
@@ -1162,20 +1630,44 @@ Deno.serve(async (req) => {
   // A host going into a support room: everyone who asked "Notify me when a host is on" gets one alert,
   // then the list is cleared. The words never say "support": lock screens can be seen by others.
   if (isHost && room.door === 'support' && room.kind === 'hosted') {
-    const notify = (async () => {
+    const notify = async () => {
       const { data: waiting } = await admin.from('support_notify').select('user_id');
       const ids = (waiting ?? []).map((w) => w.user_id as string).filter((id) => id !== user.id);
       if (ids.length === 0) return;
       await admin.from('support_notify').delete().in('user_id', ids);
       await sendAlerts(ids, 'A room you asked about is open now.', { kind: 'support_open' });
-    })().catch(() => {
-      // A missed alert: they can still open the page and see.
-    });
-    const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-    if (runtime) runtime.waitUntil(notify);
-    else await notify;
+    };
+    await inBackground(notify());
   }
 
+  // "Tell me when someone's here": people who found nobody get one alert when someone goes into an open room
+  // behind that door. Never about invite-only rooms, never to people blocked either way.
+  if (room.door !== 'support' && !room.private) {
+    const door = room.door;
+    await inBackground(
+      (async () => {
+        const { data: waiting } = await admin
+          .from('people_notify')
+          .select('user_id')
+          .eq('door', door)
+          .gte('created_at', new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString())
+          .limit(50);
+        const ids = (waiting ?? []).map((w) => w.user_id as string);
+        // In a room already: nothing to wait for any more.
+        if (ids.includes(user.id)) await admin.from('people_notify').delete().eq('user_id', user.id).eq('door', door);
+        const tell = ids.filter((id) => id !== user.id && !avoid.has(id));
+        if (tell.length === 0) return;
+        await admin.from('people_notify').delete().eq('door', door).in('user_id', tell);
+        const where = door === 'play' ? 'a game room' : door === 'learn' ? 'a Learn room' : 'a Talk room';
+        await sendAlerts(tell, `Someone is in ${where} now. Come and say hello.`, { kind: 'people_here' });
+      })(),
+    );
+  }
+
+  // In the nightly hour the app keeps someone's room open while they wait, so it needs to know the start.
+  const { data: night } = room.nightly_id
+    ? await admin.from('scheduled_rooms').select('starts_at').eq('id', room.nightly_id).maybeSingle()
+    : { data: null };
   // The ticket only lets this person into this one room, for ten minutes. The nickname is the only name in it.
   const token = new AccessToken(apiKey, apiSecret, {
     identity: user.id,
@@ -1183,7 +1675,8 @@ Deno.serve(async (req) => {
     // Short: a ticket is only needed to get in (LiveKit renews it while you stay), so a removed person
     // can't use an old one to come back.
     ttl: '10m',
-    metadata: JSON.stringify({ host: isHost }),
+    // host: a trained host, in support rooms only. starter: whoever started this room, who looks after it.
+    metadata: JSON.stringify({ host: isHost && room.door === 'support', starter: !!room.custom && room.created_by === user.id }),
   });
   token.addGrant({
     room: room.livekit_room_name,
@@ -1214,7 +1707,11 @@ Deno.serve(async (req) => {
       title: room.title ?? roomTitle(room.door, room.mood),
       capacity: room.capacity,
       oneOnOne: room.kind === 'one_on_one',
-      endsAt: sessionEndsAt,
+      endsAt: session ? new Date(Date.now() + session.seconds_left * 1000).toISOString() : null,
+      sessionId: session?.request_id ?? null,
+      started,
+      nightlyId: room.nightly_id ?? null,
+      nightlyAt: night?.starts_at ?? null,
     },
     isHost,
   });

@@ -39,3 +39,16 @@ export async function result(roundId: string): Promise<{ ready: false; myVote: s
 export async function endGame(gameId: string): Promise<void> {
   await supabase.rpc('end_impostor_game', { p_game: gameId });
 }
+
+// Everyone is done before their time was up: voting opens now.
+export async function openVote(roundId: string): Promise<void> {
+  const { error } = await supabase.rpc('open_impostor_vote', { p_round: roundId });
+  if (error) throw error;
+}
+
+// Someone in this round isn't here any more (you, on your way out, or someone you saw go), so their
+// vote isn't waited for.
+export async function personLeft(roundId: string, person: string): Promise<void> {
+  const { error } = await supabase.rpc('impostor_person_left', { p_round: roundId, p_person: person });
+  if (error) throw error;
+}

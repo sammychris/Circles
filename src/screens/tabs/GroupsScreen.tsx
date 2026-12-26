@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
+import { AppState, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Bell, Lock, Plus } from 'lucide-react-native';
+import { Bell, ChevronRight, Lock, Plus } from 'lucide-react-native';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { FilterChip } from '../../components/FilterChip';
 import { Sheet } from '../../components/Sheet';
 import { TopIcon } from '../../components/TopIcon';
+import { PrivateRow } from '../../components/PrivateRow';
+import { ReportSheet } from '../../components/ReportSheet';
+import { BlockSheet } from '../../components/BlockSheet';
+import { closedPrivateChats, myPrivateChats, type PrivateChat, type PrivatePerson } from '../../lib/privateChat';
+import type { Danger } from '../../lib/danger';
 import { ShowSome } from '../../components/ShowSome';
 import { InviteSheet } from '../../components/InviteSheet';
 import { WEB_URL } from '../../config';
@@ -19,10 +24,15 @@ import { useScreenEdges, useTabScroll } from '../../navigation/TabBar';
 import type { InviteTarget, RoomRequest } from '../../rooms/api';
 import { dismissInvitation, markInvitationsSeen, myInvitations, type Invitation } from '../../rooms/invitations';
 import { canGoIn, cancelScheduled, setReminder, type Group, type ScheduledRoom } from '../../rooms/schedule';
+import { askFirst } from '../../lib/ask';
 import { allowReminders, reminderNote } from '../../lib/reminders';
 import { alertsAllowed, turnOnAlerts } from '../../lib/push';
+import { TITLE_MAX } from '../../rooms/start';
 import { useSchedule } from '../../rooms/useSchedule';
 import { motion, opacity, radius, size, space, useColors } from '../../theme';
+
+// A report about a closed chat takes the latest messages along.
+const LATEST = { messageId: null };
 
 // People (was Groups; Sammy, 2026-10-11): Next up and invitations on top, then Friends | Groups.
 // Friends are people you saved who saved you back; groups meet every week. It replaces the separate
@@ -37,6 +47,8 @@ export function GroupsScreen({
   onStartGroup,
   onOpenGroup,
   onSeenInvitations,
+  onOpenChat,
+  onDanger,
 }: {
   me: { id: string };
   nickname: string;
@@ -50,6 +62,9 @@ export function GroupsScreen({
   onOpenGroup: (groupId: string, first?: Group) => void;
   // Opening Groups clears the dot on its tab.
   onSeenInvitations?: () => void;
+  // Your messages with a friend.
+  onOpenChat: (person: PrivatePerson) => void;
+  onDanger: (danger: Danger) => void;
 }) {
   const colors = useColors();
   const edges = useScreenEdges();
@@ -60,6 +75,32 @@ export function GroupsScreen({
   const [side, setSide] = useState(show);
   // The + at the top: what you can start from here.
   const [adding, setAdding] = useState(false);
+  // A friend's name, tapped.
+  const [friend, setFriend] = useState<PersonRef | null>(null);
+  // Your messages with them. Null: this version's messages aren't live yet, so a friend opens as before.
+  const [chats, setChats] = useState<PrivateChat[] | null>(null);
+  // People who wrote to you and whose chat is closed now: they can still be reported.
+  const [closed, setClosed] = useState<PrivatePerson[]>([]);
+  const [reporting, setReporting] = useState(false);
+  const [blocking, setBlocking] = useState<PrivatePerson | null>(null);
+  const loadChats = useCallback(async () => {
+    try {
+      const list = await myPrivateChats();
+      setChats(list);
+      if (list) setClosed(await closedPrivateChats());
+    } catch {
+      // Shown next time; the rest of the page still works.
+    }
+  }, []);
+  useEffect(() => {
+    void loadChats();
+    const timer = setInterval(() => void loadChats(), 15_000);
+    return () => clearInterval(timer);
+  }, [loadChats]);
+  const chatWith = (id: string) => chats?.find((c) => c.friend && c.person.id === id);
+  // Whoever wrote last comes first.
+  const friends = people && [...people].sort((a, b) => (chatWith(b.id)?.lastAt.getTime() ?? 0) - (chatWith(a.id)?.lastAt.getTime() ?? 0));
+  const newOnes = (chats ?? []).filter((c) => c.friend).reduce((n, c) => n + c.unread, 0);
   const schedule = useSchedule(me.id, true);
   // Invite a friend: a link to Circles, for someone who isn't a friend here yet.
   const shareCircles = async () => {
@@ -77,22 +118,23 @@ export function GroupsScreen({
   const myGroups = (schedule.groups ?? []).filter((g) => g.regular || g.mine);
   // Rooms you scheduled yourself (not group meetings): you can cancel them.
   const made = (schedule.rooms ?? []).filter((r) => r.mine && !r.groupId && r.startsAt.getTime() > now);
-  const reminders = (schedule.rooms ?? []).filter((r) => r.reminded && !r.regular && !r.mine && r.startsAt.getTime() > now);
+  // The nightly hour is one reminder for every night, so only its next one is listed.
+  const nightlyId = (schedule.rooms ?? []).find((r) => r.nightly && r.regular && r.startsAt.getTime() > now)?.id;
+  const reminders = (schedule.rooms ?? []).filter((r) => r.id === nightlyId || (r.reminded && !r.regular && !r.mine && r.startsAt.getTime() > now));
   const cancel = (room: ScheduledRoom) =>
-    Alert.alert(`Cancel ${room.title}?`, 'It leaves Rooms, and nobody gets a reminder for it.', [
-      { text: 'Keep it', style: 'cancel' },
-      {
-        text: 'Cancel it',
-        style: 'destructive',
-        onPress: () =>
-          void cancelScheduled(room.id)
-            .then(() => {
-              setToast(`${room.title} is cancelled.`);
-              return schedule.load();
-            })
-            .catch(() => setToast("That didn't work. Check that you're online.")),
-      },
-    ]);
+    askFirst(
+      `Cancel ${room.title}?`,
+      'It leaves Rooms, and nobody gets a reminder for it.',
+      'Cancel it',
+      () =>
+        void cancelScheduled(room.id)
+          .then(() => {
+            setToast(`${room.title} is cancelled.`);
+            return schedule.load();
+          })
+          .catch(() => setToast("That didn't work. Check that you're online.")),
+      'Keep it',
+    );
   const [invites, setInvites] = useState<Invitation[]>([]);
   // Alerts when your people invite you: offered once there's someone who could.
   const [alertsOn, setAlertsOn] = useState(true);
@@ -182,7 +224,7 @@ export function GroupsScreen({
             tintColor={colors.textMeta}
             onRefresh={async () => {
               setRefreshing(true);
-              await Promise.all([load(), schedule.load(), loadInvites()]);
+              await Promise.all([load(), schedule.load(), loadInvites(), loadChats()]);
               setRefreshing(false);
             }}
           />
@@ -245,7 +287,7 @@ export function GroupsScreen({
         ) : null}
 
         <View accessibilityRole="radiogroup" accessibilityLabel="Show" style={{ flexDirection: 'row', gap: space[2] }}>
-          <FilterChip label="Friends" selected={side === 'friends'} onPress={() => setSide('friends')} />
+          <FilterChip label={newOnes > 0 ? `Friends, ${newOnes} new` : 'Friends'} selected={side === 'friends'} onPress={() => setSide('friends')} />
           <FilterChip label="Groups" selected={side === 'groups'} onPress={() => setSide('groups')} />
         </View>
 
@@ -264,7 +306,7 @@ export function GroupsScreen({
               <View style={{ gap: space[2] }}>
                 <Text variant="heading">No friends yet</Text>
                 <Text variant="body" color="textSoft">
-                  {'After a room, save people you clicked with. If they save you back, they show up here.'}
+                  {'After a room, save people you clicked with. If they save you back, they show up here, and you can write to each other.'}
                 </Text>
                 {/* Needs the web version's address for the link; hidden until it's online. */}
                 {WEB_URL ? (
@@ -289,13 +331,24 @@ export function GroupsScreen({
                 </View>
                 <View>
                   <ShowSome
-                    items={people}
+                    items={friends ?? people}
                     noun="friends"
-                    render={(p) => (
-                      <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: size.minTarget + space[2] }}>
+                    render={(p) => chats ? (
+                      <PrivateRow key={p.id} person={p} chat={chatWith(p.id)} onPress={() => onOpenChat(p)} />
+                    ) : (
+                      <Pressable
+                        key={p.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${p.nickname}. Start a room together`}
+                        onPress={() => setFriend(p)}
+                        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: size.minTarget + space[2], opacity: pressed ? opacity.pressed : 1 })}
+                      >
                         <Avatar userId={p.id} nickname={p.nickname} diameter={size.avatarList} />
-                        <Text variant="bodyStrong">{p.nickname}</Text>
-                      </View>
+                        <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
+                          {p.nickname}
+                        </Text>
+                        <ChevronRight size={size.icon} color={colors.textMeta} strokeWidth={size.iconStroke} />
+                      </Pressable>
                     )}
                   />
                 </View>
@@ -303,7 +356,7 @@ export function GroupsScreen({
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
                     <Bell size={size.icon} color={colors.textSoft} strokeWidth={size.iconStroke} />
                     <Text variant="meta" color="textSoft" style={{ flex: 1 }}>
-                      Get an alert when your friends invite you.
+                      {chats ? 'Get an alert when a friend writes or invites you.' : 'Get an alert when your friends invite you.'}
                     </Text>
                     <Button
                       label="Turn on"
@@ -326,6 +379,7 @@ export function GroupsScreen({
                 </View>
               </>
             )}
+            {closed.length > 0 ? <Button label="Report someone from a closed chat" variant="quiet" onPress={() => setReporting(true)} /> : null}
           </View>
         ) : (
           <View style={{ gap: space[5] }}>
@@ -392,7 +446,7 @@ export function GroupsScreen({
                         {r.title}
                       </Text>
                       <Text variant="meta" color="textMeta">
-                        {dayAndTime(r.startsAt)}
+                        {r.nightly ? `Every ${r.startsAt.getHours() >= 17 ? 'night' : 'day'} at ${clockWords(r.startsAt)}` : dayAndTime(r.startsAt)}
                       </Text>
                     </View>
                     <Pressable
@@ -425,6 +479,57 @@ export function GroupsScreen({
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: space[4] }} pointerEvents="none">
         <Toast message={toast} onDone={() => setToast(null)} />
       </View>
+      <ReportSheet
+        visible={reporting}
+        roomId={null}
+        people={closed}
+        startWith={null}
+        privateChat={LATEST}
+        onClose={() => setReporting(false)}
+        onAlsoBlock={(p) => setTimeout(() => setBlocking(p), motion.slow)}
+        onDanger={(p, details) =>
+          setTimeout(() => onDanger({ room: null, atRisk: p, threat: null, others: [], details, separate: null, privateChat: LATEST }), motion.slow)
+        }
+      />
+      <BlockSheet
+        me={me.id}
+        person={blocking}
+        onClose={() => setBlocking(null)}
+        onBlocked={(p) => {
+          setBlocking(null);
+          setToast(`${p.nickname} is blocked. Undo in Me, Blocked people.`);
+          void Promise.all([load(), loadChats()]);
+        }}
+      />
+      <Sheet visible={!!friend} onClose={() => setFriend(null)}>
+        {friend ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+              <Avatar userId={friend.id} nickname={friend.nickname} diameter={size.avatarRoom} />
+              <View style={{ flex: 1, gap: space[1] }}>
+                <Text variant="title" accessibilityRole="header" numberOfLines={1}>
+                  {friend.nickname}
+                </Text>
+                <Text variant="body" color="textSoft">
+                  Open a room for the two of you. They get an invitation, and only people you invite can join.
+                </Text>
+              </View>
+            </View>
+            <View style={{ gap: space[3] }}>
+              <Button
+                label={`Invite ${friend.nickname} to a room`}
+                variant="primary"
+                onPress={() => {
+                  const f = friend;
+                  setFriend(null);
+                  onEnter({ kind: 'create', door: 'talk', title: `${nickname} and ${f.nickname}`.slice(0, TITLE_MAX), topic: null, capacity: 6, private: true, invite: [f.id] });
+                }}
+              />
+              <Button label="Close" variant="quiet" onPress={() => setFriend(null)} />
+            </View>
+          </>
+        ) : null}
+      </Sheet>
       <Sheet visible={adding} onClose={() => setAdding(false)}>
         <Text variant="title" accessibilityRole="header">
           New

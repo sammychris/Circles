@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Check } from 'lucide-react-native';
+import { ErrorLine } from '../components/ErrorLine';
+import { useBackStep } from '../lib/backStep';
 import { Button } from '../components/Button';
 import { RadioRow } from '../components/Choice';
 import { DoorLayout } from '../components/DoorLayout';
 import { FilterChip } from '../components/FilterChip';
+import { Notice } from '../components/Notice';
 import { Text } from '../components/Text';
 import { TextField } from '../components/TextField';
-import { LANGUAGES, TOPICS, submitApplication, type HostKind } from '../support/api';
+import { LANGUAGES, TOPICS, myLastApplication, submitApplication, type HostKind } from '../support/api';
 import { AGREEMENT, QUIZ, TRAINING } from '../support/training';
 import { size, space, useColors } from '../theme';
 
@@ -38,15 +41,50 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Applying again: what they sent last time is still there, and the training they passed isn't repeated.
+  const [again, setAgain] = useState<{ note: string | null } | null>(null);
+  useEffect(() => {
+    void myLastApplication()
+      .then((a) => {
+        if (!a || a.status === 'pending') return;
+        setKind(a.kind);
+        setIntro(a.intro);
+        setWhy(a.why);
+        setTopics(a.topics);
+        setLanguages(a.languages);
+        setFullName(a.fullName ?? '');
+        setCredential(a.credential ?? '');
+        setIssuingBody(a.issuingBody ?? '');
+        setLicence(a.licenceNumber ?? '');
+        setAgain({ note: a.note });
+        setStep((s) => (s === 'intro' ? 'form' : s));
+      })
+      .catch(() => {});
+  }, []);
+
+  useBackStep(
+    useCallback(() => {
+      if (step === 'intro' || step === 'sent' || (step === 'form' && again)) return false;
+      if (step === 'training' && page > 0) setPage(page - 1);
+      else setStep(step === 'form' ? 'intro' : step === 'training' || again ? 'form' : step === 'quiz' ? 'training' : 'quiz');
+      return true;
+    }, [step, page, again]),
+  );
+
   const toggle = (list: string[], set: (l: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const pro = kind === 'professional';
-  const formOk =
-    intro.trim().length >= 10 &&
-    intro.trim().length <= INTRO_MAX &&
-    why.trim().length >= 10 &&
-    topics.length > 0 &&
-    languages.length > 0 &&
-    (!pro || (fullName.trim().length >= 3 && credential.trim().length >= 2 && issuingBody.trim().length >= 2 && licence.trim().length >= 2));
+  // What's still missing, in words, so the button never sits there grey without a reason.
+  const missing = [
+    pro && fullName.trim().length < 3 ? 'your full name' : null,
+    pro && credential.trim().length < 2 ? 'your qualification' : null,
+    pro && issuingBody.trim().length < 2 ? 'who licensed you' : null,
+    pro && licence.trim().length < 2 ? 'your licence number' : null,
+    intro.trim().length < 10 || intro.trim().length > INTRO_MAX ? 'a short intro' : null,
+    topics.length === 0 ? 'a topic' : null,
+    languages.length === 0 ? 'a language' : null,
+    why.trim().length < 10 ? 'why you want to host' : null,
+  ].filter((x): x is string => x !== null);
+  const [showMissing, setShowMissing] = useState(false);
   const allRight = answers.every((a, i) => a === QUIZ[i].answer);
 
   const send = async () => {
@@ -111,10 +149,25 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
       <DoorLayout
         title="About you"
         line="Shown on your host card, with your nickname."
-        onBack={() => setStep('intro')}
+        onBack={again ? onClose : () => setStep('intro')}
         backLabel="Back"
-        footer={<Button label="Next: training" variant="primary" disabled={!formOk} onPress={() => setStep('training')} />}
+        footer={
+          <>
+            {showMissing && missing.length > 0 ? <ErrorLine message={`Still needed: ${missing.join(', ')}.`} /> : null}
+            <Button
+              label={again ? 'Next: the host agreement' : 'Next: training'}
+              variant="primary"
+              onPress={() => (missing.length > 0 ? setShowMissing(true) : setStep(again ? 'agree' : 'training'))}
+            />
+          </>
+        }
       >
+        {again ? (
+          <Notice
+            text={again.note ? 'What the team asked for' : "Here's what you sent last time"}
+            line={again.note ?? 'Change what you need, then send it again.'}
+          />
+        ) : null}
         <View style={{ gap: space[2] }}>
           <Text variant="heading">I am</Text>
           <RadioRow title="A trained listener" line="A volunteer. Always free." selected={!pro} onPress={() => setKind('listener')} />
@@ -236,7 +289,7 @@ export function HostApplyScreen({ onClose }: { onClose: () => void }) {
     return (
       <DoorLayout
         title="The host agreement"
-        onBack={() => setStep('quiz')}
+        onBack={() => setStep(again ? 'form' : 'quiz')}
         backLabel="Back"
         footer={
           <>

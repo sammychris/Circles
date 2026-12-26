@@ -55,7 +55,8 @@ export type TableItem = Common &
     // Words (Learn rooms): up to 10 words or phrases with meanings, shown one at a time.
     | { kind: 'words'; words: WordPair[] }
     // A game (Draughts, Chess, Whot, Mafia), held and checked on the starter's phone.
-    | { kind: 'game'; game: GameId }
+    // term: how many times it has passed to another phone since (handover.ts).
+    | { kind: 'game'; game: GameId; term?: number }
   );
 
 // Where the presenter is: the photo they're showing, the video's play state, whose turn it is, or a
@@ -74,6 +75,8 @@ export type TableState = {
   g?: unknown;
   // The score while people keep playing this game (only for this sitting; src/games/score.ts).
   set?: SetScore;
+  // Who carries the game on if the phone running it goes (handover.ts).
+  heir?: string;
 };
 
 export type TableMessage =
@@ -81,6 +84,8 @@ export type TableMessage =
   | { k: 'state'; id: string; state: TableState }
   | { k: 'off'; id: string }
   | { k: 'hello' }
+  // To someone back with a fresh app: what they had put on the table (useTable.ts › KEPT).
+  | { k: 'yours'; item: unknown; state: TableState }
   // To the presenter only: a quiz answer, or the speaker passing their turn.
   | { k: 'answer'; id: string; choice: number }
   | { k: 'pass'; id: string }
@@ -88,7 +93,11 @@ export type TableMessage =
   | { k: 'move'; id: string; move: unknown }
   | { k: 'secret'; id: string; data: unknown }
   // From the starter, to the player only: whether their move was played (game-mode.md › Instant moves).
-  | { k: 'done'; id: string; ok: boolean };
+  | { k: 'done'; id: string; ok: boolean }
+  // From the phone running a game with private parts, only to the one that would carry it on: the whole
+  // game. And to everyone: this person runs the game from now on (handover.ts).
+  | { k: 'backup'; id: string; full: unknown; sentAt: number }
+  | { k: 'handover'; id: string; to: string };
 
 // Support rooms only ever get notes and links: no photos, videos or screens (CLAUDE.md, Never list).
 export function allowedKinds(door: Door): TableKind[] {
@@ -214,7 +223,8 @@ export function acceptItem(
   }
   if (kind === 'screen') return { ...common, kind };
   if (kind === 'game') {
-    return GAME_IDS.includes(r.game as GameId) ? { ...common, kind, game: r.game as GameId } : null;
+    const term = Number.isInteger(r.term) && (r.term as number) > 0 && (r.term as number) < 1000 ? (r.term as number) : 0;
+    return GAME_IDS.includes(r.game as GameId) ? { ...common, kind, game: r.game as GameId, ...(term ? { term } : {}) } : null;
   }
   if (kind === 'words') {
     const words = Array.isArray(r.words)
@@ -309,7 +319,8 @@ export function cleanState(raw: unknown, kind: TableKind, photoCount: number, ga
     // The starter's phone checks every move; this only keeps a message from being huge.
     const g = r.g;
     const set = game ? cleanScore(r.set, game) : undefined;
-    return { seq, ...(g !== undefined && JSON.stringify(g).length <= 12_000 ? { g } : {}), ...(set ? { set } : {}) };
+    const heir = typeof r.heir === 'string' && r.heir.length <= 64 ? r.heir : undefined;
+    return { seq, ...(g !== undefined && JSON.stringify(g).length <= 12_000 ? { g } : {}), ...(set ? { set } : {}), ...(heir ? { heir } : {}) };
   }
   if (kind === 'words') {
     // index: how many words are showing.

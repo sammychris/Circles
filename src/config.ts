@@ -17,9 +17,6 @@ export const EMAIL_ENABLED = true;
 export const TEST_ROOM_ID = 'test-room';
 export const ROOM_CAPACITY = 6;
 
-// Test builds only: shows how long joining took and how good the connection is. Turn off before real users.
-export const SHOW_TEST_NUMBERS = true;
-
 export function missingConfig(): string[] {
   const missing: string[] = [];
   if (!SUPABASE_URL) missing.push('EXPO_PUBLIC_SUPABASE_URL');

@@ -96,7 +96,7 @@ I couldn't run these commands from the cloud, because the network here blocks Ex
 - **Up to 300 characters and 4 lines a message, and 5 messages in 10 seconds.** Faster than that, it says "Slow down a little". A changed app that tries to flood the chat is ignored by everyone else's phone.
 - **Names can't be faked.** The name on a message comes from the room server, not from the message, and phones aren't allowed to change their own name or host badge.
 - **You only see messages sent after you joined.** There's no history, because nothing is stored.
-- **Reports can't include chat messages yet**, because they aren't stored. People can copy a message (press and hold) into the report's "Tell us more" box.
+- **Reports can't include room chat messages**, because they aren't stored (private messages can: part 27). People can copy a message (press and hold) into the report's "Tell us more" box.
 
 **What you need to do**
 - Update the room server (`livekit-token`) the same way as before, so phones are allowed to send chat. It's in the list at the end.
@@ -347,14 +347,14 @@ Then on each phone: open Circles, close it fully (swipe it away), and open it ag
 All four are under Table, then Games, in game rooms, next to Ludo and Find the Impostor.
 
 **How they run:** whoever starts a game holds it on their phone. Everyone else's moves go there, are checked against the game's rules, and the result goes to everyone. Anything hidden (a Whot hand, a Mafia role) is sent only to the person it belongs to. Nothing is kept: no points, streaks or rankings. Whoever started a game can end it ("End game" in the bottom row). Everyone else gets **Leave game**: they stop playing but stay in the room. At the end, the starter gets "Play again" (only when there are still enough people), and everyone gets "Back to talking".
-- **A short drop-out doesn't throw you out.** If your signal drops, your place in the game (your Whot hand, your Mafia role) is kept for 30 seconds while you come back.
+- **A short drop-out doesn't throw you out.** If your signal drops, your place in the game (your Whot hand, your Mafia role) is kept for 2 minutes while you come back (part 23).
 
 **Draughts** (our own code)
 - Two teams, Sun and Sky, on the common 8 × 8 board.
 - Capturing is compulsory and a piece can jump several times in one turn. A piece that reaches the far side becomes a king, which moves one square in any diagonal direction.
 - Your team talks it over, then anyone on it taps a piece (it has a ring) and where it goes. Team Sky sees the board from its own side.
 - Pieces don't rely on colour: Sun's are solid with a sun, Sky's are hollow with a cloud, and kings have a crown.
-- It's a draw after 80 moves without a capture. A team with nobody left loses.
+- It's a draw after 80 moves without a capture. If a team empties, one person moves over from the other (part 23).
 
 **Chess in teams** (rules from chess.js, a free, open-source chess library, BSD licence)
 - Team Sun plays white, Team Sky black. (Changed in part 16: in a set, the teams take turns having the first move, and keep their own look.)
@@ -383,7 +383,7 @@ All four are under Table, then Games, in game rooms, next to Ludo and Find the I
 - **Draughts is 8 × 8.** Many Nigerians play 10 × 10 (international draughts); tell me if you'd like that instead.
 - **Whot's "General market" lets the player go again.** House rules vary; tell me yours.
 - **The starter's phone holds the whole game,** including everyone's Whot hand. Someone with a changed app could peek at the hands of a game they started. For the open test that's fine. Later, the cards can be dealt by the server, the way Find the Impostor's words already are.
-- **Nobody suggests a chess move, or a draughts team never moves?** There's no forced move: these are talking games, and the starter can End game. Tell me if you'd like a turn limit.
+- **Nobody suggests a chess move, or a draughts team never moves?** There's a turn limit now (part 23).
 - **Question for you: board size.** The boards are 280 points wide, as in the design, so each square is 35 points. That is smaller than the 44-point minimum for taps. A full-width board (about 340 on most phones) would give 42-point squares. Shall I widen it?
 - **Not built yet:** Draw and Guess, Ayo, Finish the Line, Story Chain, and On the Same Wave.
 
@@ -423,7 +423,7 @@ Built from `docs/design/pages/game-mode.md`. When a game goes on the table, ever
 - **Sounds:** quiet sounds for your turn, dice, moves, captures, cards, market, Mafia night and day, and a win. They're mixed in with the voices, never pausing or lowering them, and follow the phone's silent switch. Sound on/off is in the ⋯ menu and in Me.
 - **Buzz:** a light buzz when you pick a piece or card, a firmer one on a capture or a "Pick two", and a buzz when it becomes your turn.
 - **Mafia's night** dims the screen around a moon and a countdown ring.
-- **When the starter leaves,** the game ends for everyone with "The game ended because Tolu left." and Back to the room.
+- **When the starter leaves,** the next person's phone carries the game on (part 23).
 - **Stepped out of a game** (Leave game or Stop watching)? The room shows "Back to the game" while it's still going.
 
 **Choices I made (open to change)**
@@ -717,7 +717,7 @@ Sammy's decision: people log in with their **nickname and password**. Email is o
 - **Forgot your password?** (on Log in): type the email you added, get a code, then make a new password.
 - **Me:** **Password** (set or change it), and **Add your email** (for resetting a forgotten password).
 - **People who signed up before this** have no password yet: Me › **Password** sets one. If they already added an email, they can also use Forgot your password.
-- **5 wrong passwords** lock that nickname for 15 minutes. The message never says whether a nickname exists.
+- **5 wrong passwords** from one place lock that place out of the nickname for 15 minutes (part 23). The message never says whether a nickname exists.
 - **How it works:** Supabase only allows passwords on accounts with an email, so an account without one gets a hidden, login-only address (`…@users.circles.invalid`) that never receives mail and is never shown. The room server finds the account from the nickname, so nobody can find out someone's email.
 
 **What you need to do**
@@ -740,6 +740,186 @@ Sammy's decision: people log in with their **nickname and password**. Email is o
 - [ ] Log in with a wrong password: "That nickname and password don't match."
 - [ ] Me › Add your email (get the code). Log out. Log in › Forgot your password? › that email › code › new password. Log out and log in with the new password.
 - [ ] An older test account: Me › Password, set one. Log out and log in with it.
+
+---
+
+## 23. The 11 main fixes from the full test (2026-12-24)
+
+Built and tested on a private copy with made-up people. **Not live yet:** the go-live steps are at the top of `docs/NEXT.md`.
+
+**Games**
+- **A game goes on when anyone leaves, the starter included.** The phone running it always tells the room who is next. That phone takes over with the same board, cards and roles (`src/table/handover.ts`, `useTable.ts`). It works again if that person leaves too. In Whot and Mafia the next phone in line quietly holds the whole game, the same trust the starter's phone already had. In Mafia that is the narrator, someone who's out, or someone watching first, and a player only when there's nobody else.
+- **Seats are kept for 2 minutes** for people who drop out, refresh or close the app. Leaving on purpose gives the seat up at once.
+- **Join the game** in Ludo, Draughts and Chess: late people, and people who left, go on the smaller team. In the other games they're in the next one.
+- **If a team empties,** one person moves over from the other team. The game only ends when one person is left.
+- **Turn limits:** Ludo 60 seconds, Draughts 90, Chess 120 before the first suggestion (then 60, as before). Then a move is played for the team. The last 30 seconds show a countdown, and the clock stops while the room waits for people.
+- **Ludo phones check they agree** when it's quiet, so a lost message can't freeze or split a game.
+
+**Mafia**
+- Everyone sees their role for 10 seconds before the first night.
+- "Nobody today" counts as a vote. If it wins or ties, nobody goes out. People who leave take their votes with them.
+- When you're out, your mic goes off. It is never locked, because no game mutes a real person: tapping it asks "Talk anyway?".
+
+**Rooms, on the web**
+- Refreshing lands you back in the room, mic off. The browser's Back button minimises the room instead of leaving it. Support rooms are the exception to the refresh: they are never written down, so you go back in from the support page.
+
+**Accounts and safety**
+- Wrong passwords count per place they come from, and a phone that has logged in before has its own count. The app sends a random code it keeps on the phone for this; the server stores only a hash.
+- The support page lists only rooms you could go into, the same check as every other list.
+- "Also block" after a report on the support page opens the block question.
+- Birth date: "Is this right?" before it's saved, and "I typed the wrong date" writes to the team.
+
+**Buttons and pop-ups**
+- Cancel (a scheduled room) and End this group ask and work in the browser.
+- Pop-ups never go past the top of the screen, and scroll when they're long.
+
+**Correcting a birth date (for the team):** Supabase › Table editor › `birth_dates`, find the person's row (their id is in `profiles`), change `date_of_birth`, save. Next time they open Circles, rooms open.
+
+---
+
+## 24. The danger button (2026-12-25)
+
+Asked for by Sammy: pressing danger alerts him, as the platform; the person can block and report at once; "Call 112" is inside. Built and tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**Where it is, for everyone in any room**
+- Tap a person, then **Danger** (next to Block and Report): that person is the danger.
+- The ⋯ menu, in games too, then **I'm in danger**: pick who, if it's someone there.
+- Report, "Someone may be in danger": opens the danger page instead of the ordinary "sent" page.
+- Hosts of support rooms keep **May be in danger** on a guest: the help page is sent to the guest's phone, as before, and the host gets the danger page. The guest is never offered for blocking there.
+
+**The danger page** (`src/components/DangerSheet.tsx`, shown by `App.tsx` so it stays when you leave the room)
+- The alert goes the moment danger is pressed. "Alert sent" shows only once it was accepted for a phone; "The Circles team has seen your alert" only once someone on the team tapped **I've seen it**. Otherwise it says nobody has been told, and keeps trying.
+- **Call 112** opens the phone's dialler with 112 in it. The person presses call.
+- **Block and report** gets you apart first: you leave the room at once (a one-on-one ends). A host stays, and the other person is taken out instead. Then it blocks and reports, and says which of the three worked.
+- **I pressed this by mistake** tells the team.
+
+**The team's side**
+- `team_members` (new table) says whose phones ring and who sees **Me › Danger alerts**. Nobody else can see that page or that it exists.
+- The lock screen says only "Someone pressed danger. Open Circles now." It rings again every minute until it's seen, five times at most.
+- The alert page has who pressed, who it's about, whether they were blocked, the room and the time, and a test button.
+- Someone on the team who is named as the danger is not alerted and doesn't see that alert.
+- More than 10 presses in an hour by one person are saved but don't ring.
+
+**Limits**
+- It needs the app on a phone with notifications allowed; the browser only shows a banner while Circles is open.
+- "Sent" means the alert service took it. It can't tell if the phone is off or silent. That's why "seen" is separate.
+- 112 isn't the number everywhere. The page says so and points to the local number.
+
+---
+
+## 25. The rest of both tests: sessions, quiet nights and the smaller faults (2026-12-25)
+
+Sammy, after reading both test reports: "I'd like you to fix everything." Built on top of the 11 main fixes and the danger button, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**One-on-one sessions**
+- The clock is the server's. It waits while either person is missing, and both get **Go back to your session** (Home, Someone to talk to, Hosting). The person left waiting reads "lost connection" or "stepped out", and that it isn't them.
+- The host can **Add 10 minutes** in the last two minutes (up to 60 in all). At zero there's a minute to say goodbye. With "May be in danger" pressed, the session has no time limit.
+- Asking: only sessions that happened count towards the 5 an hour. A no, a cancel or no answer doesn't.
+- **Booked times:** hosts add the times they'll be here (a support room, or a one-on-one one person can book). "Book another time" is on the page after a session and on the host's card. Reminders 15 minutes before, on the phone.
+
+**Support rooms**
+- It still takes a host and two others before anyone can talk. While waiting, people can type to the host.
+- Once a room has started, nobody is silenced when someone leaves. If the last host drops or leaves, people have 5 minutes to finish, with the time on screen. Any trained host sees **A support room has no host** on Home and can go in.
+- The host's Leave asks: end in 2 minutes, step out, end now, or stay.
+
+**Other rooms**
+- Hosts have host powers only in support rooms. Whoever starts a Talk, Play or Learn room looks after it: mute and remove.
+- Things people must act on stay until they close them, instead of showing for 3 seconds.
+- Matching fills rooms people started for anyone, before opening a new one.
+- When nobody is on: **Tell me when someone's here** (one alert, then it's off), and what's coming up. Home says when listeners are here, never how many or who.
+- An empty room's invitations come down. A friend's name in People opens a room for the two of you.
+
+**Safety and accounts**
+- Names are checked with look-alike letters (1 and l, 0 and o), for staff names and insults. The same list tests the app, the server and the database: `scripts/name-cases.json`.
+- Changing a password asks for the present one. After Forgot password (a code by email in the last hour) it doesn't.
+- A phone number typed in chat gets a warning first, and a message can be taken back.
+
+**Games**
+- Find the Impostor: "I'm done", turns of people who left are skipped and their vote isn't waited for, "Try again" when a card doesn't arrive, 155 words with none repeated while a room keeps playing, and the result of the set.
+- Whot: a real countdown, "crosses", the ending explained, and a draw when the lowest hands are level.
+- Chess: choose what a pawn becomes, a draw when a position comes up three times, Agree counts only for the move on screen, and a late suggestion is shown at least 15 seconds.
+- Draughts and chess: letters and numbers on the board; draughts marks the last move and warns 20 moves before the 80-move draw.
+- Ludo: tokens sit in the middle of their places, and the last roll always shows.
+- Ending a game asks first, and the others read who ended it.
+
+**Whole app**
+- A slow start says so and offers Try again. A page that breaks shows "Something went wrong" and a button. Requests give up after 20 seconds, so nothing says "Loading" for ever.
+- The browser's Back button works on every page.
+- Buttons say what's missing instead of staying grey.
+
+**Limits**
+- Alerts need the app on a phone; the browser says so.
+- Paid sessions still can't be paid for in the app.
+- Real voice, real alerts and Android's Back button were not part of this test.
+
+---
+
+## 26. Lit doors and the nightly hour (2026-12-25)
+
+Sammy kept his own design and said yes to two ideas for someone who opens Circles alone. How they look and behave: `docs/design/pages/nightly-hour.md`. Built on top of part 25, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**How it's built**
+- The nightly hour is a weekly group that meets every day (`groups.nightly`), owned by nobody. Meetings, reminders and Go in are the ones every group already had. New: `20261024000000_nightly_hour.sql`, `src/rooms/nightly.ts`, `NightlyCard`, `DoorLight`.
+- The database picks the room, one person at a time (`nightly_room`), and holds a seat for 45 seconds while someone connects. So a rush at 9 pm fills one room before the next one opens. Who sat where is deleted after 3 hours, and only the room server can read it.
+- Lit doors come with the count Home already asks for every 30 seconds (`stats` in the room server), so there are no extra requests.
+
+**Choices Claude made** (all easy to change): 9 pm, an hour long, rooms of 8 instead of 6 so fewer people end up in a second room, and a room that waits instead of closing on someone left alone during the hour.
+
+**Checked**
+- 11 people pressing Go in at the same moment: 8 in one room, 3 in the next, nobody alone. Before, during and after the hour, a phone in New York, and full, private and support rooms.
+
+**Limits**
+- Reminders need the app on a phone with notifications allowed, and Circles opened at least once a week: a phone sets them for the next 7 nights each time. Not tested on a real phone.
+
+---
+
+## 27. Private messages (2026-12-25)
+
+Sammy: friends can write to each other any time, and anyone can write to someone while they're in the same room, support rooms too. Rules, words and limits: `docs/design/pages/private-messages.md`. Built on top of part 26, tested on a private copy with made-up people. **Not live yet:** steps in `docs/NEXT.md`.
+
+**How it's built**
+- New: `20261025000000_private_messages.sql`, `src/lib/privateChat.ts`, `usePrivateChat.ts`, `useRoomPrivates.ts`, `outbox.ts`, `PrivateChatView`, `PrivateChatSheet` (in a room), `PrivateChatScreen` (in People), `Composer` (shared with room chat).
+- The tables can't be read or written by any phone, only through functions that check who's asking. Friends' messages go straight to the database. For two people in a room, the room server first asks the voice service who is in it, so the phone's word is never taken for it.
+- An open chat looks for news every 2.5 seconds, slower when it's quiet. In a room an empty nudge makes a new message show at once. The nudge carries no words.
+- An alert travels as the "invitation" kind that older versions already know, so an older app opens People instead of nothing.
+
+**Choices Claude made** (all easy to change): the chat closes when one of the two leaves the room, 30 days, 500 characters, the limits, no "seen", and a switch to hear only from friends.
+
+**Checked**
+- 24 new database checks: strangers, going round the app, blocked and un-saved in the middle of a chat, floods, reports after a take-back, deleted accounts, ages, bans.
+- On made-up phones: Talk, game and support rooms, guest to host, leaving and coming back, offline, a small phone, and the new app on the old database (it keeps the old friend page).
+
+**Limits**
+- Real phone alerts, a real keyboard over the chat, and a real voice connection that drops were not tested.
+- Not locked end to end. The privacy text says so, and is a draft until Sammy approves it.
+- Until the admin area (part 28) is live, reported messages are read in Supabase › Table editor › `reports` (the `evidence` column).
+
+---
+
+## 28. The admin (2026-12-25)
+
+Sammy: "Start building", only Sammy as admin for now, and "Make sure that it's scalable actually, so that other admins can come later." What it does, how to try it and how it goes live: `docs/ADMIN.md`. Built on top of part 27, on the branch `claude/circles-admin`. **Not live.**
+
+**Fixed on the way, needed before any going live**
+- Supabase stopped giving the server access to new tables on 30 October 2026. Without `20261101000000_before_going_live.sql`, logging in and danger alerts would fail on the live database. The database checks now follow that rule, so they catch it.
+- A second report about someone vanished into an old closed one. It now opens a new one.
+- A banned person could delete the account and start again. The nickname and phone are now kept for as long as the ban lasts.
+- A paused person stayed in the room they were in. The admin takes them out.
+
+**How it's built**
+- Six migrations, `20261101000000` to `20261101050000`; a new Edge Function `admin` (voice rooms, phone alerts, photos in a report, admin accounts); the website in `admin/`, plain files with nothing to install; in the app, `TeamNoteScreen` and appeals.
+- Reads and changes are database functions that each start with `admin_must('…')`. The page only passes them on. Permissions: `safety`, `close`, `hosts`, `messages`, `rooms`, `settings`; the owner has all of them and the Team page.
+- Long lists use "what comes after this one", with an index for each, not page numbers.
+
+**Choices Claude made** (easy to change): pauses of 24 hours, 7 or 30 days; signed out after 30 minutes away; under 18 and sexual reports come right after danger; "waiting too long" after 2 hours; new admins get a code from the owner, so no email has to be sent.
+
+**Left out on purpose:** listening to rooms, the chat of a room (it's never kept), who joined and left when (it isn't kept), moods for each host, moods and room sizes in Settings (they're in the app's code), and a crisis line, which waits for a number Sammy has checked.
+
+**Checked**
+- 48 new database checks (189 in all) and 23 new app and page tests (320 in all). They include every page and its main buttons opened on a real copy of the database.
+- Checked against the `circles-reviewer` list by the session that built it, not yet by fresh eyes.
+
+**Limits:** see "Not checked" in `docs/ADMIN.md`. Three new lines in the privacy text wait for Sammy: who was in the room when a report is sent; warnings, appeals and messages to the team; and what is kept after a pause or closing.
 
 ---
 

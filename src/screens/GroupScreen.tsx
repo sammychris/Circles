@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { CalendarClock, Lock, Users } from 'lucide-react-native';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -8,7 +8,9 @@ import { ErrorLine } from '../components/ErrorLine';
 import { InviteSheet } from '../components/InviteSheet';
 import { LoadError, SkeletonRows } from '../components/Scheduled';
 import { Text } from '../components/Text';
+import { AgeScreen } from './AgeScreen';
 import { Toast } from '../components/Toast';
+import { askFirst } from '../lib/ask';
 import { allowReminders, reminderNote, syncReminders } from '../lib/reminders';
 import { dayAndTime, inWords, weeklyWords } from '../lib/when';
 import type { RoomRequest } from '../rooms/api';
@@ -35,11 +37,16 @@ type Props = {
   backLabel: string;
   onBack: () => void;
   onEnter: (r: RoomRequest) => void;
+  // The birth date was answered here: the app reads it again.
+  onAgeSaved: () => void;
 };
 
 // A weekly group (docs/design/pages/circle-detail.md): everything you need to decide whether to become
 // a regular. Regulars are shown as a count only, never who.
-export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: Props) {
+export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter, onAgeSaved }: Props) {
+  // The 18+ answer is asked right here when it's missing, and what they were doing carries on after it.
+  const [askAge, setAskAge] = useState(false);
+  const answered = useRef(false);
   const colors = useColors();
   const [group, setGroup] = useState<Group | null | undefined>(first);
   const [meetings, setMeetings] = useState<ScheduledRoom[]>([]);
@@ -77,7 +84,10 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
       setToast((await work()) || done);
       await load();
     } catch (e) {
-      setError(e instanceof GroupFullError ? 'This group just filled up.' : "That didn't work. Check that you're online, then try again.");
+      const adults = (e as { message?: string }).message?.includes('adults_only');
+      if (adults && !answered.current) setAskAge(true);
+      else if (adults) setError('Groups are for people 18 and over.');
+      else setError(e instanceof GroupFullError ? 'This group just filled up.' : "That didn't work. Check that you're online, then try again.");
     } finally {
       setBusy(false);
     }
@@ -93,6 +103,24 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
       </DoorLayout>
     );
   }
+
+  const join = () =>
+    void act(async () => {
+      await joinGroup(group.id);
+      return `You're a regular of ${group.name}. ${reminderNote(await allowReminders())}`.trim();
+    }, `You're a regular of ${group.name}.`);
+  if (askAge)
+    return (
+      <AgeScreen
+        onBack={() => setAskAge(false)}
+        onSaved={() => {
+          answered.current = true;
+          setAskAge(false);
+          onAgeSaved();
+          join();
+        }}
+      />
+    );
 
   const next = meetings.find((m) => m.startsAt.getTime() > Date.now() - 2 * 60 * 60_000) ?? null;
   const live = next && canGoIn(next.startsAt) ? next : null;
@@ -123,12 +151,7 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
         label="Join this group"
         variant="primary"
         loading={busy}
-        onPress={() =>
-          void act(async () => {
-            await joinGroup(group.id);
-            return `You're a regular of ${group.name}. ${reminderNote(await allowReminders())}`.trim();
-          }, `You're a regular of ${group.name}.`)
-        }
+        onPress={join}
       />
       <Text variant="meta" color="textMeta" center>
         {"You'll get a reminder 15 minutes before."}
@@ -143,7 +166,12 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
       header={group.private ? <Chip Icon={Lock} label="Invite only" fg={colors.textSoft} bg={colors.raised} /> : undefined}
       onBack={onBack}
       backLabel={backLabel}
-      footer={footer}
+      footer={
+        <>
+          {error ? <ErrorLine message={error} /> : null}
+          {footer}
+        </>
+      }
     >
       <View style={{ gap: space[2] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
@@ -197,8 +225,6 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
         Be kind. Let everyone have a turn. Room rules apply in every meeting.
       </Text>
 
-      {error ? <ErrorLine message={error} /> : null}
-
       {joined ? <Button label="Invite your people" onPress={() => setInviteOpen(true)} /> : null}
 
       {group.mine ? (
@@ -207,10 +233,13 @@ export function GroupScreen({ me, groupId, first, backLabel, onBack, onEnter }: 
           variant="quiet"
           disabled={busy}
           onPress={() =>
-            Alert.alert('End this group?', "Its meetings stop and it leaves Rooms. This can't be undone.", [
-              { text: 'Keep it', style: 'cancel' },
-              { text: 'End it', style: 'destructive', onPress: () => void act(() => endGroup(group.id), 'The group has ended.') },
-            ])
+            askFirst(
+              'End this group?',
+              "Its meetings stop and it leaves Rooms. This can't be undone.",
+              'End it',
+              () => void act(() => endGroup(group.id), 'The group has ended.'),
+              'Keep it',
+            )
           }
         />
       ) : group.regular ? (

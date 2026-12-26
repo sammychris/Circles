@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { RefObject } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
@@ -14,10 +15,12 @@ type Props = {
   children?: ReactNode;
   // The main action, pinned to the bottom (design direction 12b, rule 1).
   footer: ReactNode;
+  // For a page that needs to bring something into view.
+  scroll?: RefObject<ScrollView | null>;
 };
 
 // One shape for every sign-up screen: back, one question, the fields, then the main action at the bottom.
-export function AuthLayout({ title, body, onBack, backHint, children, footer }: Props) {
+export function AuthLayout({ title, body, onBack, backHint, children, footer, scroll }: Props) {
   const colors = useColors();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -36,6 +39,7 @@ export function AuthLayout({ title, body, onBack, backHint, children, footer }: 
           ) : null}
         </View>
         <ScrollView
+          ref={scroll}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[5], gap: space[6] }}
         >

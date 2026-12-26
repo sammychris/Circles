@@ -10,9 +10,10 @@ import { border, gameMode, motion, opacity, radius, size, space, useColors } fro
 import type { Person } from '../../voice/useVoiceRoom';
 import { GameStage } from '../mode/GameMode';
 import { useTurnCue, useWinCue } from '../mode/motion';
+import { useTurnClock, useTurnSince } from '../mode/useTurnClock';
 import { GameOver } from '../shared/GameOver';
 import { scoreLine, setWinnerLine, type SetScore } from '../score';
-import { SHAPES, TURN_SECONDS, canPlay, parse, type Card, type Shape, type WhotMove, type WhotPublic } from './engine';
+import { SHAPES, TURN_SECONDS, canPlay, parse, plural, type Card, type Shape, type WhotMove, type WhotPublic } from './engine';
 
 const CARD = gameMode.card;
 const BIG = { w: CARD.w * 1.5, h: CARD.h * 1.5 };
@@ -230,18 +231,18 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
       ? Math.max(size.minTarget, Math.min(CARD.w + space[2], (handWidth - CARD.w) / (cards.length - 1)))
       : CARD.w + space[2];
   const handSpan = cards.length > 0 ? (cards.length - 1) * step + CARD.w : 0;
-  const turnText = g.winner
-    ? `${name(g.winner)} won this game`
-    : myTurn
-      ? `Your go. You have ${TURN_SECONDS} seconds`
-      : `${name(turnId)} is playing`;
+  // On your own go the clock runs from the start, because running out sends you to market.
+  const turnClock = useTurnClock(useTurnSince(g.turnAt, g.sentAt), TURN_SECONDS, myTurn ? TURN_SECONDS : undefined);
+  const turnText =
+    g.winner === 'draw' ? "It's a draw" : g.winner ? `${name(g.winner)} won this game` : myTurn ? 'Your go' : `${name(turnId)} is playing`;
+  const fits = cards.some((card) => canPlay(g, card));
 
   return (
     <GameStage
       kind="whot"
       gameKey={gameKey}
       score={score ? scoreLine(score, name, 1) : null}
-      turn={{ text: turnText, mine: myTurn }}
+      turn={{ text: turnText, clock: g.winner ? undefined : turnClock, mine: myTurn }}
       faces={(id) => ({ dim: !g.players.includes(id) })}
       won={!!g.winner}
       board={({ width }) => (
@@ -299,7 +300,7 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
               <Text variant="bodyStrong">I need:</Text>
               <ShapeMark shape={g.need} s={size.icon} color={colors.text} />
-              <Text variant="bodyStrong">{`${SHAPE_NAME[g.need]}s`}</Text>
+              <Text variant="bodyStrong">{plural(g.need)}</Text>
             </View>
           ) : null}
           {!g.winner ? (
@@ -313,6 +314,7 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
         g.winner ? (
           <GameOver
             result={setWinnerLine(score, name) ?? turnText}
+            why={g.last}
             score={score ? { line: scoreLine(score, name), setWon: !!score.champion } : undefined}
             fresh={onFresh ? { label: 'Start the score again', onPress: onFresh } : undefined}
             canRestart={starter}
@@ -321,44 +323,8 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
           />
         ) : !playing || !hand ? (
           <Text variant="meta" color="textSoft">
-            {"You're watching this game. You can still talk."}
+            {playing ? 'Getting your cards…' : "You're watching. You're in the next game, and you can talk meanwhile."}
           </Text>
-        ) : choosing ? (
-          <View style={{ gap: space[2] }}>
-            <Text variant="bodyStrong">Which shape do you want?</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>
-              {SHAPES.map((s) => (
-                <Pressable
-                  key={s}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Ask for ${SHAPE_NAME[s]}s`}
-                  onPress={() => {
-                    setChoosing(false);
-                    play('whot-20', s);
-                  }}
-                  style={{
-                    width: size.minTarget + space[2],
-                    height: size.minTarget + space[2],
-                    borderRadius: radius.small,
-                    backgroundColor: colors.text,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <ShapeMark shape={s} s={size.icon} color={colors.bg} />
-                </Pressable>
-              ))}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setChoosing(false)}
-              style={{ minHeight: size.minTarget, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Text variant="bodyStrong" color="textSoft">
-                Cancel
-              </Text>
-            </Pressable>
-          </View>
         ) : (
           <View style={{ gap: space[2] }}>
             {/* Your hand: a fanned row, overlapping when there are many. Only you see it. */}
@@ -394,7 +360,47 @@ export function WhotBody({ g, hand, gameKey, me, people, starter, pending, onMov
                 })}
               </View>
             </ScrollView>
-            {myTurn ? <TableAction label="Go to market" disabled={pending} onPress={() => onMove({ type: 'market' })} /> : null}
+            {/* The question sits under your hand, so you can see which shape you hold most of. */}
+            {choosing ? (
+              <View style={{ gap: space[2] }}>
+                <Text variant="bodyStrong">Which shape do you want?</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>
+                  {SHAPES.map((s) => (
+                    <Pressable
+                      key={s}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ask for ${plural(s)}`}
+                      onPress={() => {
+                        setChoosing(false);
+                        play('whot-20', s);
+                      }}
+                      style={{
+                        width: size.minTarget + space[2],
+                        height: size.minTarget + space[2],
+                        borderRadius: radius.small,
+                        backgroundColor: colors.text,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <ShapeMark shape={s} s={size.icon} color={colors.bg} />
+                    </Pressable>
+                  ))}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setChoosing(false)}
+                  style={{ minHeight: size.minTarget, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Text variant="bodyStrong" color="textSoft">
+                    Cancel
+                  </Text>
+                </Pressable>
+              </View>
+            ) : myTurn ? (
+              // Bright only when nothing in your hand fits.
+              <TableAction label="Go to market" quiet={fits} disabled={pending} onPress={() => onMove({ type: 'market' })} />
+            ) : null}
           </View>
         )
       }

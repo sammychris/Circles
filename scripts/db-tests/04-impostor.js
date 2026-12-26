@@ -78,6 +78,42 @@ module.exports = async ({ users, as, check, assert, db, fails }) => {
     await fails(as(users.ada, 'select public.cast_impostor_vote($1, $2)', [round, users.chi]), 'voting_closed');
   });
 
+  await check('voting can open early, and does not wait for someone who left', async () => {
+    const id = (await start(users.ada, 'g5')).rows[0].round_id;
+    await fails(as(users.ada, 'select public.cast_impostor_vote($1, $2)', [id, users.bayo]), 'not_voting_yet');
+    await as(users.dami, 'select public.open_impostor_vote($1)', [id]);
+    await fails(as(users.ada, 'select public.cast_impostor_vote($1, $2)', [id, users.bayo]), 'not_voting_yet');
+    await as(users.ada, 'select public.open_impostor_vote($1)', [id]);
+    await as(users.ada, 'select public.cast_impostor_vote($1, $2)', [id, users.bayo]);
+    await as(users.bayo, 'select public.cast_impostor_vote($1, $2)', [id, users.ada]);
+    const ready = async () => (await as(users.ada, 'select * from public.impostor_result($1)', [id])).rows[0].ready;
+    assert.strictEqual(await ready(), false);
+    await fails(as(users.dami, 'select public.impostor_person_left($1, $2)', [id, users.chi]), 'not_a_player');
+    // One person saying so isn't enough: nobody can end the vote alone by calling others gone.
+    await as(users.ada, 'select public.impostor_person_left($1, $2)', [id, users.chi]);
+    await as(users.ada, 'select public.impostor_person_left($1, $2)', [id, users.chi]);
+    assert.strictEqual(await ready(), false);
+    await as(users.bayo, 'select public.impostor_person_left($1, $2)', [id, users.chi]);
+    assert.strictEqual(await ready(), true);
+  });
+
+  await check('leaving on purpose is enough by itself', async () => {
+    const id = (await start(users.ada, 'g6')).rows[0].round_id;
+    await as(users.bayo, 'select public.open_impostor_vote($1)', [id]);
+    await as(users.chi, 'select public.impostor_person_left($1, $2)', [id, users.chi]);
+    await as(users.ada, 'select public.cast_impostor_vote($1, $2)', [id, users.bayo]);
+    await as(users.bayo, 'select public.cast_impostor_vote($1, $2)', [id, users.ada]);
+    assert.strictEqual((await as(users.ada, 'select * from public.impostor_result($1)', [id])).rows[0].ready, true);
+  });
+
+  await check('no word comes twice while a room keeps playing, and nobody is the impostor three times running', async () => {
+    for (let i = 0; i < 40; i++) await start(users.ada, `w${i}`);
+    const rows = (await db.query("select word, impostor from public.impostor_rounds where room_id = 'play1' order by created_at")).rows;
+    assert.strictEqual(new Set(rows.map((r) => r.word)).size, rows.length);
+    assert(!rows.some((r, i) => i > 1 && r.impostor === rows[i - 1].impostor && r.impostor === rows[i - 2].impostor));
+    await fails(as(users.ada, 'select public.impostor_words()'), 'permission denied');
+  });
+
   await check('time running out also reveals, even if someone never voted', async () => {
     const id = (await start(users.ada, 'g4')).rows[0].round_id;
     await db.query("update public.impostor_rounds set created_at = now() - interval '10 minutes' where id = $1", [id]);

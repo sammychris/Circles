@@ -16,6 +16,9 @@ Left column (evidence):
 - The report: reason, details, time, room.
 - **Room log:** who was in the room, join/leave times, role changes, host actions (mutes, removals with reasons).
 - **Chat transcript** for that room (kept for the stated retention period only).
+- **Private messages** (`report_messages`, when the report came from a private chat): up to 20, oldest first, with who wrote each one (`by_reporter`: the person who reported, or the person reported) and the time. Mark the one that was tapped (`reported`) and any that were taken back (`taken_back`). `reports.evidence` holds the same as plain text.
+  - The console shows **only** what a report carries. There is no page for reading anyone's private chats, no search in them, and no link from a report to the rest of a chat: the Privacy Policy promises it.
+  - Opening a report's messages is logged (moderator, report, time).
 - Other reports about this person (count + reasons, last 90 days), past warnings and suspensions.
 
 Right column (actions):
@@ -40,4 +43,4 @@ Right column (actions):
 - Moderator accounts and roles (Admin, Moderator).
 
 ## Data
-Uses Report, Block, Warning, Suspension, Removal, Room log, Chat, Host application, plus ModeratorAction {moderatorId, targetId, type, rule, note, at, reversedBy?}.
+Uses Report, Report messages, Block, Warning, Suspension, Removal, Room log, Chat, Host application, plus ModeratorAction {moderatorId, targetId, type, rule, note, at, reversedBy?}.

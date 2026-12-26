@@ -1,4 +1,4 @@
-import { CHAT_MAX, cleanChat, decodeChat, encodeChat, tooFast, tooFastFrom, utf8Decode, utf8Encode } from '../src/rooms/chat';
+import { CHAT_MAX, chatKeys, cleanChat, decodeChat, encodeChat, encodeTakeBack, looksLikePhone, tooFast, tooFastFrom, utf8Decode, utf8Encode } from '../src/rooms/chat';
 
 describe('room chat', () => {
   it('cleans messages', () => {
@@ -45,5 +45,23 @@ describe('room chat', () => {
     expect(tooFastFrom([now - 1, now - 2, now - 3, now - 4, now - 5, now - 6], now)).toBe(false);
     expect(tooFastFrom(Array.from({ length: 10 }, (_, i) => now - i), now)).toBe(true);
     expect(tooFastFrom(Array.from({ length: 10 }, (_, i) => now - 20_000 - i), now)).toBe(false);
+  });
+});
+
+describe('taking a message back, and phone numbers', () => {
+  it('carries a key, and a take-back names the same key', () => {
+    const sent = encodeChat('hello', 'k1');
+    expect(decodeChat(sent)).toBe('hello');
+    expect(chatKeys(sent).key).toBe('k1');
+    const back = encodeTakeBack('k1');
+    // An older app shows nothing for it.
+    expect(decodeChat(back)).toBeNull();
+    expect(chatKeys(back).gone).toBe('k1');
+    expect(chatKeys(new TextEncoder().encode('nonsense'))).toEqual({});
+  });
+
+  it('spots a phone number, not a year or a score', () => {
+    for (const t of ['0803 123 4567', 'call me +234 803 123 4567', '08031234567 abeg', '0803-123-4567']) expect(looksLikePhone(t)).toBe(true);
+    for (const t of ['born in 1992', 'it was 3 to 1', '2,000,000 naira', 'room 12, floor 3', '25/12/2026']) expect(looksLikePhone(t)).toBe(false);
   });
 });

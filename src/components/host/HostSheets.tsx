@@ -19,12 +19,15 @@ function waited(handAt: number, now: number): string {
 export function HandsSheet({
   visible,
   hands,
+  quiet = [],
   onClose,
   onLetIn,
   onNotNow,
 }: {
   visible: boolean;
   hands: Person[];
+  // Here, but not heard yet: so nobody is forgotten.
+  quiet?: Person[];
   onClose: () => void;
   onLetIn: (p: Person) => void;
   onNotNow: (p: Person) => void;
@@ -40,7 +43,7 @@ export function HandsSheet({
           No hands up.
         </Text>
       ) : (
-        <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[3] }}>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[3] }}>
           {hands.map((p) => (
             <View key={p.id} style={{ gap: space[2] }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
@@ -60,6 +63,11 @@ export function HandsSheet({
           ))}
         </ScrollView>
       )}
+      {quiet.length > 0 ? (
+        <Text variant="body" color="textSoft">
+          {`Not heard yet: ${quiet.map((p) => p.nickname).join(', ')}. Some people only want to listen.`}
+        </Text>
+      ) : null}
     </Sheet>
   );
 }
@@ -173,7 +181,21 @@ export function RemoveSheet({
 }
 
 // "This wasn't fair": a short note that goes to the Circles team with the removal.
-export function AppealSheet({ visible, onClose, onSend }: { visible: boolean; onClose: () => void; onSend: (text: string) => void }) {
+export function AppealSheet({
+  visible,
+  onClose,
+  onSend,
+  title = "This wasn't fair",
+  line = "Tell the Circles team what happened. They'll look at it with the host's reason.",
+  max = 300,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSend: (text: string) => void;
+  title?: string;
+  line?: string;
+  max?: number;
+}) {
   const colors = useColors();
   const [text, setText] = useState('');
   useEffect(() => {
@@ -182,17 +204,17 @@ export function AppealSheet({ visible, onClose, onSend }: { visible: boolean; on
   return (
     <Sheet visible={visible} onClose={onClose}>
       <Text variant="title" accessibilityRole="header">
-        This wasn't fair
+        {title}
       </Text>
       <Text variant="body" color="textSoft">
-        Tell the Circles team what happened. They'll look at it with the host's reason.
+        {line}
       </Text>
       <TextInput
         accessibilityLabel="What happened"
         value={text}
         onChangeText={setText}
         multiline
-        maxLength={300}
+        maxLength={max}
         maxFontSizeMultiplier={rules.maxTextScale}
         placeholderTextColor={colors.textMeta}
         selectionColor={colors.ember}

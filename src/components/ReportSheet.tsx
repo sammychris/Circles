@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
-import { REPORT_DETAILS_MAX, REPORT_REASONS, addReportEvidence, submitReport, type ReportReason, type ReportTarget } from '../lib/safety';
+import { REPORT_DETAILS_MAX, REPORT_REASONS, addReportEvidence, noteWhoWasHere, submitReport, type ReportReason, type ReportTarget } from '../lib/safety';
+import { reportPrivate } from '../lib/privateChat';
 import { looksOffline } from '../lib/validation';
 import { border, fonts, radius, rules, size, space, type, useColors } from '../theme';
 import { Avatar } from './Avatar';
@@ -23,15 +24,20 @@ type Props = {
   onAlsoBlock: (person: Person) => void;
   // Opens the help options. Missing until the help screen exists.
   onSeeHelp?: () => void;
+  // "Someone may be in danger" goes to the danger page instead, which alerts the Circles team and saves
+  // the report itself.
+  onDanger: (person: Person, details: string) => void;
   // What was on the table, sent along with the report (activities.md › Safety).
   evidence?: string | null;
+  // From a private chat: the messages go with the report. messageId: the one tapped, or null for the latest.
+  privateChat?: { messageId: string | null } | null;
 };
 
 type Stage = 'who' | 'what' | 'sent';
 const COUNTER_FROM = 400;
 
 // The three report sheets from docs/design/pages/report-and-block.md.
-export function ReportSheet({ visible, roomId, people, startWith, onClose, onAlsoBlock, onSeeHelp, evidence }: Props) {
+export function ReportSheet({ visible, roomId, people, startWith, onClose, onAlsoBlock, onSeeHelp, onDanger, evidence, privateChat = null }: Props) {
   const colors = useColors();
   const [stage, setStage] = useState<Stage>(startWith ? 'what' : 'who');
   const [target, setTarget] = useState<ReportTarget | null>(startWith);
@@ -62,8 +68,9 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
     setBusy(true);
     setError(null);
     try {
-      const result = await submitReport(target, roomId, chosen, details);
+      const result = privateChat && target !== 'room' ? await reportPrivate(target, privateChat.messageId, chosen, details) : await submitReport(target, roomId, chosen, details);
       if (evidence) await addReportEvidence(roomId, evidence).catch(() => {});
+      if (!privateChat) void noteWhoWasHere(roomId);
       setMerged(result === 'merged');
       setStage('sent');
     } catch (e) {
@@ -88,7 +95,7 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
       {stage === 'who' ? (
         <>
           <Text variant="title">Who do you want to report?</Text>
-          <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }}>
+          <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }}>
             {people.map((p) => (
               <RadioRow
                 key={p.id}
@@ -98,12 +105,14 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
                 leading={<Avatar userId={p.id} nickname={p.nickname} diameter={size.avatarList} />}
               />
             ))}
-            <RadioRow
-              title="The whole room"
-              line="The room's title or topic breaks the rules."
-              selected={target === 'room'}
-              onPress={() => setTarget('room')}
-            />
+            {privateChat ? null : (
+              <RadioRow
+                title="The whole room"
+                line="The room's title or topic breaks the rules."
+                selected={target === 'room'}
+                onPress={() => setTarget('room')}
+              />
+            )}
           </ScrollView>
           <Button
             label="Next"
@@ -131,7 +140,13 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
             </View>
           ) : null}
           <Text variant="title">{target === 'room' ? 'What about this room?' : `What happened with ${targetName}?`}</Text>
-          <ScrollView style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }} keyboardShouldPersistTaps="handled">
+          {/* Said before anything is chosen: what goes along isn't only what they type. */}
+          {privateChat ? (
+            <Text variant="body" color="textSoft">
+              {privateChat.messageId ? 'The message and a few around it go with your report.' : 'Your last messages with each other go with your report.'}
+            </Text>
+          ) : null}
+          <ScrollView nestedScrollEnabled style={{ maxHeight: size.sheetList }} contentContainerStyle={{ gap: space[2] }} keyboardShouldPersistTaps="handled">
             {target !== 'room'
               ? REPORT_REASONS.map((r) => (
                   <RadioRow key={r.id} title={r.title} line={r.line} selected={reason === r.id} onPress={() => setReason(r.id)} />
@@ -164,7 +179,7 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
                 }}
               />
               <Text variant="meta" color="textMeta">
-                Voice isn't recorded, so details help us act. Only the Circles team sees this.
+                {privateChat ? 'Only the Circles team sees this.' : "Voice isn't recorded, so details help us act. Only the Circles team sees this."}
               </Text>
               {details.length >= COUNTER_FROM ? (
                 <Text variant="meta" color="textMeta" style={{ fontVariant: ['tabular-nums'] }}>
@@ -176,11 +191,16 @@ export function ReportSheet({ visible, roomId, people, startWith, onClose, onAls
           {error ? <ErrorLine message={error} /> : null}
           {!startWith ? <Button label="Back" variant="quiet" disabled={busy} onPress={() => setStage('who')} /> : null}
           <Button
-            label="Send report"
+            label={reason === 'danger' && target !== 'room' ? 'Alert the Circles team' : 'Send report'}
             variant="primary"
             loading={busy}
             disabled={target !== 'room' && !reason}
-            onPress={() => void send()}
+            onPress={() => {
+              if (reason === 'danger' && target && target !== 'room') {
+                onClose();
+                onDanger(target, details);
+              } else void send();
+            }}
           />
         </>
       ) : null}

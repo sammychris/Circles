@@ -4,7 +4,7 @@ import { Mic, MicOff } from 'lucide-react-native';
 import { border, lift, opacity, radius, size, space, useColors } from '../theme';
 import { Text } from './Text';
 
-export type MicState = 'muted' | 'live' | 'notAllowed' | 'blocked' | 'paused';
+export type MicState = 'muted' | 'live' | 'notAllowed' | 'blocked' | 'paused' | 'away';
 
 const COPY: Record<MicState, { title: string; hint: string }> = {
   muted: { title: "You're muted", hint: 'Tap to talk' },
@@ -12,6 +12,8 @@ const COPY: Record<MicState, { title: string; hint: string }> = {
   notAllowed: { title: 'Mic not allowed', hint: 'Tap to turn on' },
   blocked: { title: 'Mic is off in your phone settings', hint: 'Tap to fix' },
   paused: { title: 'Mic paused', hint: 'You can talk once someone joins' },
+  // The connection dropped: nobody hears you, whatever the mic was before.
+  away: { title: 'Reconnecting', hint: "Nobody can hear you until you're back" },
 };
 
 export function MicControl({

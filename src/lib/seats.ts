@@ -42,8 +42,3 @@ export function tintIndex(userId: string, tints: number): number {
   for (let i = 0; i < userId.length; i += 1) hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
   return hash % tints;
 }
-
-export function formatJoinTime(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(1)} seconds`;
-}

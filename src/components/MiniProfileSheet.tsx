@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { Ban, Bookmark, Check, Flag } from 'lucide-react-native';
+import { AlertTriangle, Ban, Bookmark, Check, Flag, MessageCircle, Users } from 'lucide-react-native';
 import { border, size, space, useColors } from '../theme';
 import { Avatar } from './Avatar';
 import { Button } from './Button';
@@ -11,16 +11,26 @@ export type SheetPerson = { id: string; nickname: string; isHost?: boolean };
 type Props = {
   person: SheetPerson | null;
   saved: boolean;
+  // They saved you back: you're friends, and it isn't a secret between the two of you.
+  friend?: boolean;
   onClose: () => void;
   onToggleSave: (person: SheetPerson) => void;
   onBlock: (person: SheetPerson) => void;
   onReport: (person: SheetPerson) => void;
+  // The danger button: this person is putting you in danger. Alerts the Circles team at once.
+  onDanger: (person: SheetPerson) => void;
+  // Write to them, just the two of you. Missing where you can't.
+  onMessage?: (person: SheetPerson) => void;
+  // From your chat with a friend: a room for the two of you.
+  onInvite?: (person: SheetPerson) => void;
 };
 
 // Tap someone in the room (docs/screens/08-mini-profile.png). Only the nickname is ever shown.
-export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock, onReport }: Props) {
+export function MiniProfileSheet({ person, saved, friend = false, onClose, onToggleSave, onBlock, onReport, onDanger, onMessage, onInvite }: Props) {
   const colors = useColors();
   if (!person) return null;
+  // Three side by side, on the smallest phones too.
+  const third = { flex: 1, paddingHorizontal: space[1] };
   return (
     <Sheet visible onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[4] }}>
@@ -37,7 +47,22 @@ export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock
         </View>
       </View>
 
-      <View style={{ gap: space[2] }}>
+      {onInvite ? (
+        <Button
+          label={`Invite ${person.nickname} to a room`}
+          variant="primary"
+          icon={<Users size={size.iconButton20} color={colors.onEmber} strokeWidth={size.iconStroke} />}
+          onPress={() => onInvite(person)}
+        />
+      ) : null}
+      <View style={{ gap: space[3] }}>
+        {onMessage ? (
+          <Button
+            label={`Message ${person.nickname}`}
+            icon={<MessageCircle size={size.iconButton20} color={colors.text} strokeWidth={size.iconStroke} />}
+            onPress={() => onMessage(person)}
+          />
+        ) : null}
         <Button
           label={saved ? `Saved ${person.nickname}` : `Save ${person.nickname}`}
           variant={saved ? 'secondary' : 'primary'}
@@ -53,7 +78,7 @@ export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock
           style={saved ? { borderWidth: border.selected, borderColor: colors.selectedBorder } : undefined}
         />
         <Text variant="meta" color="textMeta" center>
-          {`It's secret. You only connect if ${person.nickname} saves you too.`}
+          {friend ? onInvite ? 'Tap to remove them from your friends.' : `You and ${person.nickname} are friends. Find each other in People.` : `It's secret. Only if ${person.nickname} saves you too do you both find out.`}
         </Text>
       </View>
 
@@ -63,16 +88,29 @@ export function MiniProfileSheet({ person, saved, onClose, onToggleSave, onBlock
         <Button
           label="Block"
           variant="quiet"
+          style={third}
           icon={<Ban size={size.iconButton20} color={colors.textSoft} strokeWidth={size.iconStroke} />}
           onPress={() => onBlock(person)}
         />
         <Button
           label="Report"
           variant="quiet"
+          style={third}
           icon={<Flag size={size.iconButton20} color={colors.textSoft} strokeWidth={size.iconStroke} />}
           onPress={() => onReport(person)}
         />
+        <Button
+          label="Danger"
+          variant="quiet"
+          style={third}
+          accessibilityHint="Alerts the Circles team straight away"
+          icon={<AlertTriangle size={size.iconButton20} color={colors.danger} strokeWidth={size.iconStroke} />}
+          onPress={() => onDanger(person)}
+        />
       </View>
+      <Text variant="meta" color="textMeta" center>
+        Danger alerts the Circles team straight away.
+      </Text>
     </Sheet>
   );
 }

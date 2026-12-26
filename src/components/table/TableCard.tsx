@@ -73,9 +73,9 @@ export function SeatRow({ people, onPerson }: { people: Person[]; onPerson: (p: 
                 </View>
               ) : null}
             </View>
-            {/* Only the speaker is named, as in the design; screen readers hear everyone's name. */}
-            <Text variant="tiny" color={p.isSpeaking ? 'live' : 'emberText'} numberOfLines={1} importantForAccessibility="no">
-              {p.isSpeaking ? (p.isMe ? 'You' : p.nickname) : p.handUp ? 'Hand up' : ' '}
+            {/* Everyone is named: two people can have the same colour and letter. */}
+            <Text variant="tiny" color={p.isSpeaking ? 'live' : p.handUp ? 'emberText' : 'textSoft'} numberOfLines={1} importantForAccessibility="no">
+              {p.isMe ? 'You' : p.nickname}
             </Text>
           </Pressable>
         );

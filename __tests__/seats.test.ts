@@ -1,4 +1,4 @@
-import { assignSeats, formatJoinTime, initialOf, seatPoints, seatsOpenText, tintIndex } from '../src/lib/seats';
+import { assignSeats, initialOf, seatPoints, seatsOpenText, tintIndex } from '../src/lib/seats';
 
 describe('seatPoints', () => {
   it('puts the first seat at the top and goes clockwise', () => {
@@ -43,11 +43,6 @@ describe('wording', () => {
     expect(seatsOpenText(5, 6)).toBe('1 seat open');
     expect(seatsOpenText(2, 6)).toBe('4 seats open');
     expect(seatsOpenText(9, 6)).toBe('0 seats open');
-  });
-
-  it('formats join times', () => {
-    expect(formatJoinTime(640)).toBe('640 ms');
-    expect(formatJoinTime(1830)).toBe('1.8 seconds');
   });
 
   it('uses the first letter of the nickname', () => {

@@ -1,94 +1,21 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { Check, Minus, Plus } from 'lucide-react-native';
+import { useRef, useState } from 'react';
+import { Pressable, type ScrollView, View } from 'react-native';
+import { Check } from 'lucide-react-native';
 import { AuthLayout } from '../components/AuthLayout';
 import { Button } from '../components/Button';
 import { ErrorLine } from '../components/ErrorLine';
 import { RadioRow } from '../components/Choice';
 import { RoomRulesSheet } from '../components/RoomRulesSheet';
 import { Text } from '../components/Text';
+import { AgeScreen } from './AgeScreen';
 import { TextField } from '../components/TextField';
+import { Pill, TimeStepper, dateAt, dayChoices, nextHour } from '../components/WhenPicker';
 import { allowReminders, reminderNote } from '../lib/reminders';
-import { WEEKDAYS_SHORT, WEEK_ORDER, clockWords, dayAndTime, weeklyWords } from '../lib/when';
+import { WEEKDAYS_SHORT, WEEK_ORDER, dayAndTime, weeklyWords } from '../lib/when';
 import { AdultsOnlyError, BadTitleError, TooManyRoomsError, scheduleRoom, type RoomRequest } from '../rooms/api';
 import { LEARN_CAPACITY, LEVELS, subjectById, type LearnLevel } from '../rooms/learn';
 import { ROOM_SIZES, TITLE_MAX, TITLE_PROBLEM_TEXT, TOPICS, titleProblem, type Topic } from '../rooms/start';
 import { border, fonts, opacity, radius, size, space, useColors } from '../theme';
-
-// One choice in a row of pills. Selected: 2 px warm-white border and a check, never colour alone.
-function Pill({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  const colors = useColors();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: size.minTarget,
-        minWidth: size.minTarget,
-        paddingHorizontal: space[4],
-        borderRadius: radius.pill,
-        borderWidth: border.selected,
-        borderColor: selected ? colors.selectedBorder : 'transparent',
-        backgroundColor: selected ? colors.raised : colors.surface,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: space[1],
-        opacity: pressed ? opacity.pressed : 1,
-      })}
-    >
-      {selected ? <Check size={size.iconMeta} color={colors.text} strokeWidth={size.iconStroke} /> : null}
-      <Text variant="metaStrong" style={selected ? { fontFamily: fonts.extraBold } : undefined}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-const STEP_MIN = 15;
-const DAY_MIN = 24 * 60;
-
-// A time of day in 15-minute steps. Big buttons either side, the time in the middle.
-function TimeStepper({ minutes, onChange }: { minutes: number; onChange: (m: number) => void }) {
-  const colors = useColors();
-  const at = new Date(2026, 0, 1, Math.floor(minutes / 60), minutes % 60);
-  const button = (label: string, Icon: typeof Minus, delta: number) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint="Press and hold to move a whole hour."
-      onPress={() => onChange((minutes + delta + DAY_MIN) % DAY_MIN)}
-      onLongPress={() => onChange((minutes + delta * 4 + DAY_MIN) % DAY_MIN)}
-      style={({ pressed }) => ({
-        width: size.minTarget + space[2],
-        height: size.minTarget + space[2],
-        borderRadius: radius.pill,
-        backgroundColor: colors.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: pressed ? opacity.pressed : 1,
-      })}
-    >
-      <Icon size={size.icon} color={colors.text} strokeWidth={size.iconStroke} />
-    </Pressable>
-  );
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[4] }}>
-      {button('15 minutes earlier', Minus, -STEP_MIN)}
-      <Text variant="title" accessibilityLiveRegion="polite" style={{ minWidth: size.rowAction, textAlign: 'center' }}>
-        {clockWords(at)}
-      </Text>
-      {button('15 minutes later', Plus, STEP_MIN)}
-    </View>
-  );
-}
-
-// The next whole hour, as minutes after midnight (a sensible first time to offer).
-function nextHour(now = new Date()): number {
-  return ((now.getHours() + 1) % 24) * 60;
-}
 
 // Start something › Once or every week? `now` opens the room straight away; `later` sets it for a
 // time in the next week; `weekly` makes a group that meets on set days.
@@ -108,11 +35,15 @@ type Props = {
   when?: StartWhen;
   // After a room or group is scheduled: back to where it shows, with this note.
   onScheduled: (message: string) => void;
+  // The birth date was answered here: the app reads it again.
+  onAgeSaved: () => void;
 };
 
 // Start something (docs/design/pages/start-something.md, docs/screens/17): Talk, Play or Learn, starting
 // now, at a set time this week, or every week as a group. Hosted rooms come later.
-export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, chooseDoor = false, when: firstWhen, onScheduled }: Props) {
+export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, chooseDoor = false, when: firstWhen, onScheduled, onAgeSaved }: Props) {
+  // The 18+ answer is asked right here when it's missing, and what they were doing carries on after it.
+  const [askAge, setAskAge] = useState(false);
   const [door, setDoor] = useState(firstDoor);
   const colors = useColors();
   const learnSubject = door === 'learn' ? subjectById(draft?.language ?? subject) : null;
@@ -138,17 +69,8 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
   const [whenError, setWhenError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const laterAt = (() => {
-    const d = new Date();
-    d.setDate(d.getDate() + dayOffset);
-    d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-    return d;
-  })();
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    return { offset: i, label: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : `${WEEKDAYS_SHORT[d.getDay()]} ${d.getDate()}` };
-  });
+  const laterAt = dateAt(dayOffset, minutes);
+  const days = dayChoices();
 
   // Later or Every week: the room server keeps it, and the phone reminds you.
   const schedule = async (cleanTitle: string) => {
@@ -190,13 +112,21 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
             ? 'You already run three weekly groups. End one first.'
             : "You've scheduled a few rooms today. Try again tomorrow.",
         );
-      else if (e instanceof AdultsOnlyError)
-        setSendError('Rooms are for people 18 and over. Join any room first, and answer the age question there.');
+      else if (e instanceof AdultsOnlyError) {
+        if (answered.current) setSendError('Rooms are for people 18 and over.');
+        else setAskAge(true);
+      }
       else setSendError("That didn't work. Check that you're online, then try again.");
     } finally {
       setBusy(false);
     }
   };
+
+  const cleanName = title.replace(/\s+/g, ' ').trim();
+  const answered = useRef(false);
+
+  const scroll = useRef<ScrollView>(null);
+  const missing = [error, whenError, levelError, whoError].filter(Boolean).join(' ');
 
   const start = () => {
     const problem = titleProblem(title);
@@ -204,21 +134,39 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
     const needsLevel = door === 'learn' && !level;
     if (needsLevel) setLevelError('Choose a level.');
     if (inviteOnly === null) setWhoError('Choose who can join.');
+    // What's missing can be further down the page: go there, as well as saying it by the button.
+    if (!problem && (inviteOnly === null || needsLevel)) scroll.current?.scrollToEnd({ animated: true });
+    if (problem) scroll.current?.scrollTo({ y: 0, animated: true });
     if (problem || inviteOnly === null || needsLevel) return;
     if (when !== 'now') {
-      if (!busy) void schedule(title.replace(/\s+/g, ' ').trim());
+      // The day and time are near the top.
+      if (when === 'weekly' && weekDays.length === 0) scroll.current?.scrollTo({ y: 0, animated: true });
+      if (!busy) void schedule(cleanName);
       return;
     }
     onStart({
       kind: 'create',
       door,
-      title: title.replace(/\s+/g, ' ').trim(),
+      title: cleanName,
       topic: talk ? topic : null,
       capacity,
       private: !!inviteOnly,
       ...(door === 'learn' && learnSubject && level ? { language: learnSubject.id, level } : {}),
     });
   };
+
+  if (askAge)
+    return (
+      <AgeScreen
+        onBack={() => setAskAge(false)}
+        onSaved={() => {
+          answered.current = true;
+          setAskAge(false);
+          onAgeSaved();
+          void schedule(cleanName);
+        }}
+      />
+    );
 
   return (
     <AuthLayout
@@ -239,8 +187,10 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
             : 'Play any of the games with people you invite, or anyone.'
       }
       onBack={onBack}
+      scroll={scroll}
       footer={
         <>
+          {missing ? <ErrorLine message={missing} /> : null}
           {sendError ? <ErrorLine message={sendError} /> : null}
           <Button
             label={when === 'now' ? 'Start the room' : when === 'later' ? 'Schedule the room' : 'Create group'}
@@ -339,6 +289,7 @@ export function StartScreen({ door: firstDoor, subject, draft, onBack, onStart, 
                   key={d}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
+                  aria-checked={on}
                   accessibilityLabel={WEEKDAYS_SHORT[d]}
                   onPress={() => {
                     setWeekDays(on ? weekDays.filter((x) => x !== d) : [...weekDays, d]);

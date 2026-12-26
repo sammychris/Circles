@@ -1,3 +1,4 @@
+import { deviceCode } from '../lib/device';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../games/tableGame';
 import type { LearnLevel } from './learn';
@@ -19,6 +20,13 @@ export type RoomInfo = {
   // A private one-on-one with a host (support), and when its time is up.
   oneOnOne?: boolean;
   endsAt?: string | null;
+  // The one-on-one itself, for "How was it?" afterwards.
+  sessionId?: string | null;
+  // A support room that already had its host and three people when you came in: it's on.
+  started?: boolean;
+  // A room of the nightly hour: which night, and when that hour starts.
+  nightlyId?: string | null;
+  nightlyAt?: string | null;
 };
 
 export type RoomTicket = { token: string; url: string; roomName: string; room: RoomInfo; isHost: boolean };
@@ -42,6 +50,8 @@ export type RoomRequest =
       private: boolean;
       language?: string;
       level?: LearnLevel;
+      // Friends to invite as soon as the room is open (People, a friend's name). Never sent with the room.
+      invite?: string[];
     };
 
 export class RoomFullError extends Error {
@@ -71,7 +81,7 @@ export class TooManyRoomsError extends Error {
 
 export class BadTitleError extends Error {
   constructor() {
-    super('That title canâ€™t be used');
+    super('That title can’t be used');
   }
 }
 
@@ -162,7 +172,7 @@ export async function getTicket(request: RoomRequest): Promise<RoomTicket> {
   return data as RoomTicket;
 }
 
-// Start something â€º Later or Every week: sets a room for a time, or a weekly group.
+// Start something › Later or Every week: sets a room for a time, or a weekly group.
 export type ScheduleRequest = {
   door: 'talk' | 'play' | 'learn';
   title: string;
@@ -202,8 +212,19 @@ export async function listOpenRoomsAt(doors: Exclude<Door, 'support'>[]): Promis
   return lists.flat();
 }
 
-export async function roomStats(): Promise<{ people: number; rooms: number }> {
-  return call<{ people: number; rooms: number }>({ action: 'stats' });
+// Home's lit doors: how many people you'd find behind a door (never support, never who, not counting
+// you), and whether there's a seat. `open`: everyone in rooms you could find, you included.
+export type Light = { here: number; seat: boolean };
+export type RoomStats = {
+  people: number;
+  rooms: number;
+  // Not sent by a room server from before 2026-12-25: then nothing glows.
+  open?: number;
+  doors?: Record<Exclude<Door, 'support'>, Light>;
+  nightly?: Light;
+};
+export async function roomStats(): Promise<RoomStats> {
+  return call<RoomStats>({ action: 'stats' });
 }
 
 // Raise or lower your hand. The room server sets it, so nobody can change anything else about themselves.
@@ -213,9 +234,30 @@ export async function setHandUp(roomId: string, up: boolean): Promise<void> {
 
 export type RemovalReason = 'unkind' | 'sexual' | 'spam' | 'off_topic' | 'other';
 
-// Trained hosts only (the room server checks): lower a hand, mute someone, or remove them from the room.
+// Whoever looks after the room (a trained host in support rooms, whoever started it in the others; the room
+// server checks): lower a hand, mute someone, or remove them from the room.
 export async function hostAction(roomId: string, personId: string, act: 'lower' | 'mute' | 'remove' | 'escalate', reason?: RemovalReason): Promise<void> {
   await call<{ status: string }>({ action: 'host', roomId, personId, act, reason });
+}
+
+// A one-on-one's clock (the room server keeps it): how long is left, whether it's waiting because someone
+// is missing, and whether it stays open because someone may be in danger.
+export type SessionClock = { secondsLeft: number; paused: boolean; danger: boolean; open: boolean };
+export async function syncSession(roomId: string): Promise<SessionClock> {
+  return call<SessionClock>({ action: 'session', roomId, act: 'sync' });
+}
+export async function endSession(roomId: string): Promise<void> {
+  await call<SessionClock>({ action: 'session', roomId, act: 'end' });
+}
+
+// A trained host ends their support room for everyone.
+export async function endSupportRoom(roomId: string): Promise<void> {
+  await call<{ status: string }>({ action: 'end_room', roomId });
+}
+
+// You left: if nobody else is there, the room's invitations stop saying it's going on.
+export async function tellLeft(roomId: string): Promise<void> {
+  await call<{ status: string }>({ action: 'left', roomId });
 }
 
 // "This wasn't fair": one short note about a removal, for the Circles team.
@@ -225,8 +267,11 @@ export async function appealRemoval(roomId: string, text: string): Promise<void>
 }
 
 // Whether a trained host is in a support room right now. Never who.
-export async function supportStatus(): Promise<{ hostInRoom: boolean; iAmHost: boolean }> {
-  return call<{ hostInRoom: boolean; iAmHost: boolean }>({ action: 'support' });
+// listenersOn: that, or someone is online for one-on-one.
+// needsHost, for trained hosts only: a support room with people in it and no host.
+export type SupportStatus = { hostInRoom: boolean; iAmHost: boolean; listenersOn?: boolean; needsHost?: { roomId: string; here: number } | null };
+export async function supportStatus(): Promise<SupportStatus> {
+  return call<SupportStatus>({ action: 'support' });
 }
 
 // Live support rooms: title, the host's nickname and badge, and how many are in (never who).
@@ -250,7 +295,7 @@ async function keepSignIn(tokens: Tokens) {
 
 // Nickname and password. 'ok' means signed in on this phone; App moves on by itself.
 export async function logIn(nickname: string, password: string): Promise<'ok' | 'wrong' | 'locked'> {
-  const data = await call<{ status: 'ok' | 'wrong' | 'locked' } & Tokens>({ action: 'login', nickname, password });
+  const data = await call<{ status: 'ok' | 'wrong' | 'locked' } & Tokens>({ action: 'login', nickname, password, device: await deviceCode() });
   if (data.status === 'ok') await keepSignIn(data);
   return data.status;
 }
@@ -258,7 +303,7 @@ export async function logIn(nickname: string, password: string): Promise<'ok' | 
 // Sign up: a nickname and a password, made in one step by the room server (before signing in).
 export type SignUpResult = 'ok' | 'taken' | 'reserved' | 'bad_nickname' | 'bad_password' | 'too_many';
 export async function signUp(nickname: string, password: string): Promise<SignUpResult> {
-  const data = await call<{ status: SignUpResult | 'made_log_in' } & Tokens>({ action: 'signup', nickname, password });
+  const data = await call<{ status: SignUpResult | 'made_log_in' } & Tokens>({ action: 'signup', nickname, password, device: await deviceCode() });
   if (data.status === 'ok') await keepSignIn(data);
   // The account was made but its sign-in hit a limit: log in with it the usual way.
   if (data.status === 'made_log_in') return (await logIn(nickname, password)) === 'ok' ? 'ok' : 'too_many';
@@ -266,8 +311,19 @@ export async function signUp(nickname: string, password: string): Promise<SignUp
 }
 
 // A new password signs the account out everywhere, so the room server sends a fresh sign-in for this phone.
-export async function setPassword(password: string): Promise<void> {
-  await keepSignIn(await call<Tokens>({ action: 'set_password', password }));
+// `current`: the password they have now. Not needed after "Forgot password", or for an account without one.
+export class PasswordError extends Error {
+  constructor(public code: 'need_current' | 'wrong_current' | 'locked') {
+    super(code);
+  }
+}
+export async function setPassword(password: string, current?: string): Promise<void> {
+  try {
+    await keepSignIn(await call<Tokens>({ action: 'set_password', password, current, device: await deviceCode() }));
+  } catch (e) {
+    const code = (['need_current', 'wrong_current', 'locked'] as const).find((c) => e instanceof Error && e.message === c);
+    throw code ? new PasswordError(code) : e;
+  }
 }
 
 export type RoomPreview = { status: 'open'; room: RoomInfo; here: number } | { status: 'ended' };

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowUp, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { CHAT_MAX, type ChatMessage } from '../rooms/chat';
-import { border, fonts, opacity, radius, rules, sheetHandle, size, space, type, useColors } from '../theme';
+import type { PrivateChat, PrivatePerson } from '../lib/privateChat';
+import { radius, sheetHandle, size, space, useColors } from '../theme';
+import { Composer } from './Composer';
+import { PrivateRow } from './PrivateRow';
 import { Text } from './Text';
 
 type Props = {
@@ -13,19 +16,21 @@ type Props = {
   pausedReason: string | null;
   onClose: () => void;
   onSend: (text: string) => Promise<'sent' | 'empty' | 'tooFast' | 'failed'>;
+  onTakeBack: (key: string) => Promise<boolean>;
   // Tapping a name opens save, block and report for that person.
   onPerson: (person: { id: string; nickname: string }) => void;
+  // Your chats with one person each, with people who are in this room now.
+  privates?: PrivateChat[];
+  onPrivate?: (person: PrivatePerson) => void;
 };
 
 // Room chat in a bottom sheet (design direction › Bottom sheet). Text only: no photos, no links that
 // open, nothing kept after the room.
-export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, onPerson }: Props) {
+export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, onTakeBack, onPerson, privates = [], onPrivate }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [draft, setDraft] = useState('');
+  const draft = useRef('');
   const [note, setNote] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  const [sending, setSending] = useState(false);
   const [keyboardUp, setKeyboardUp] = useState(false);
   const list = useRef<ScrollView>(null);
   // Only follow new messages when the person is already at the bottom, not while reading back.
@@ -48,21 +53,17 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
     if (visible && atBottom.current) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 0);
   }, [visible, messages.length]);
 
-  const send = async () => {
-    if (sending) return;
-    setSending(true);
-    const result = await onSend(draft);
-    setSending(false);
+  const send = async (text: string) => {
+    const result = await onSend(text);
     if (result === 'sent') {
-      setDraft('');
       setNote(null);
       atBottom.current = true;
     } else if (result === 'tooFast') setNote('Slow down a little. Try again in a few seconds.');
     else if (result === 'failed') setNote("That didn't send. Check your connection.");
+    return result === 'sent';
   };
 
   const paused = !!pausedReason;
-  const canSend = draft.trim().length > 0 && !sending && !paused;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -120,9 +121,22 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
               atBottom.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - space[7];
             }}
           >
+            {privates.length > 0 && onPrivate ? (
+              <View>
+                <Text variant="heading" accessibilityRole="header">
+                  Just the two of you
+                </Text>
+                {privates.map((c) => (
+                  <PrivateRow key={c.person.id} person={c.person} chat={c} onPress={() => onPrivate(c.person)} />
+                ))}
+                <Text variant="heading" accessibilityRole="header" style={{ paddingTop: space[4] }}>
+                  Everyone here
+                </Text>
+              </View>
+            ) : null}
             {messages.length === 0 ? (
               <Text variant="body" color="textSoft">
-                No messages yet. Say hello. Chat is gone when the room ends.
+                Nothing since you came in. Say hello. This chat isn't kept anywhere, so earlier messages don't show.
               </Text>
             ) : (
               messages.map((m) => (
@@ -144,69 +158,40 @@ export function ChatSheet({ visible, messages, pausedReason, onClose, onSend, on
                   <Text variant="body" color="textSoft" selectable>
                     {m.text}
                   </Text>
+                  {m.mine && m.key ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Take back "${m.text}"`}
+                      onPress={() =>
+                        void onTakeBack(m.key as string).then((ok) =>
+                          setNote(ok ? 'Taken back. Someone may have read it already.' : "That didn't work. Check your connection."),
+                        )
+                      }
+                      hitSlop={space[2]}
+                      style={{ alignSelf: 'flex-start', minHeight: size.iconButton20 + space[2], justifyContent: 'center' }}
+                    >
+                      <Text variant="tiny" color="textMeta" style={{ textDecorationLine: 'underline' }}>
+                        Take back
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ))
             )}
           </ScrollView>
 
-          {note || pausedReason ? (
-            <Text variant="meta" color="textSoft" accessibilityLiveRegion="polite">
-              {pausedReason ?? note}
-            </Text>
-          ) : null}
-
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space[3] }}>
-            <TextInput
-              accessibilityLabel="Write a message"
-              placeholder={paused ? 'Chat is paused' : 'Write a message'}
-              placeholderTextColor={colors.textMeta}
-              selectionColor={colors.ember}
-              maxFontSizeMultiplier={rules.maxTextScale}
-              editable={!paused}
-              value={draft}
-              onChangeText={setDraft}
-              maxLength={CHAT_MAX}
-              multiline
-              numberOfLines={1}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              style={{
-                flex: 1,
-                minHeight: size.input,
-                maxHeight: size.input * 2,
-                paddingHorizontal: space[4],
-                paddingTop: space[4],
-                paddingBottom: space[4],
-                borderRadius: radius.small,
-                borderWidth: border.input,
-                borderColor: focused ? colors.text : colors.line,
-                backgroundColor: colors.surface,
-                color: colors.text,
-                fontFamily: fonts.regular,
-                fontSize: type.body.fontSize,
-                textAlignVertical: 'top',
-                opacity: paused ? opacity.disabled : 1,
-              }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              accessibilityState={{ disabled: !canSend }}
-              disabled={!canSend}
-              onPress={() => void send()}
-              style={({ pressed }) => ({
-                width: size.input,
-                height: size.input,
-                borderRadius: radius.pill,
-                backgroundColor: canSend ? colors.text : colors.raised,
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: pressed ? opacity.pressed : 1,
-              })}
-            >
-              <ArrowUp size={size.icon} color={canSend ? colors.bg : colors.disabled} strokeWidth={size.iconStroke} />
-            </Pressable>
-          </View>
+          <Composer
+            maxLength={CHAT_MAX}
+            paused={paused}
+            placeholder={paused ? 'Chat is paused' : undefined}
+            note={pausedReason ?? note}
+            phoneLine="Everyone in this room will see it, and could keep it. You can stay friends here without it: save each other after the room."
+            onSend={send}
+            draft={draft.current}
+            onDraft={(t) => {
+              draft.current = t;
+            }}
+          />
         </View>
       </KeyboardAvoidingView>
     </Modal>

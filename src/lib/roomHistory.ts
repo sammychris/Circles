@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ListedRoom, RoomInfo } from '../rooms/api';
 import { MOOD_STYLE } from '../rooms/moods';
@@ -28,7 +29,8 @@ export async function loadVisits(userId: string): Promise<Visit[]> {
   }
 }
 
-// After leaving a room. Support rooms are never written down.
+// While you're in a room (so a closed app or a flat battery doesn't lose it) and after leaving it.
+// Support rooms are never written down.
 export async function rememberVisit(userId: string, room: RoomInfo, leftAt = Date.now()): Promise<void> {
   if (room.door === 'support') return;
   const visit: Visit = {
@@ -55,6 +57,33 @@ export async function forgetVisits(userId: string): Promise<void> {
     await AsyncStorage.multiRemove([KEY(userId), OLD_KEY]);
   } catch {
     // Nothing else to do.
+  }
+}
+
+// Web: the room this tab is in, so a refresh lands you back in it. Only in this tab, gone when it
+// closes. Like the list above, never a support room.
+const HERE = 'circles.here';
+export type Here = { userId: string; roomId: string; door: Exclude<RoomInfo['door'], 'support'> };
+
+export function rememberHere(userId: string, room: RoomInfo): void {
+  if (Platform.OS !== 'web' || typeof sessionStorage === 'undefined' || room.door === 'support') return;
+  sessionStorage.setItem(HERE, JSON.stringify({ userId, roomId: room.id, door: room.door } satisfies Here));
+}
+
+export function forgetHere(): void {
+  if (Platform.OS === 'web' && typeof sessionStorage !== 'undefined') sessionStorage.removeItem(HERE);
+}
+
+// The room to land back in, if this page was just refreshed (or come back to with Back or Forward)
+// while in one. A copied tab doesn't count: it would pull the room away from the first one.
+export function hereAfterRefresh(userId: string): Here | null {
+  if (Platform.OS !== 'web' || typeof sessionStorage === 'undefined' || typeof performance === 'undefined') return null;
+  try {
+    const nav = performance.getEntriesByType?.('navigation')[0] as { type?: string } | undefined;
+    const here = JSON.parse(sessionStorage.getItem(HERE) ?? 'null') as Here | null;
+    return here && here.userId === userId && (nav?.type === 'reload' || nav?.type === 'back_forward') ? here : null;
+  } catch {
+    return null;
   }
 }
 

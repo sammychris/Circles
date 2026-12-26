@@ -8,6 +8,9 @@
 - After the room: "Report someone" → "Who", listing everyone from that room.
 - Saved people / Blocked people lists: overflow menu → Report.
 
+- A private chat: More › Report, or tap a message › Report this message. The messages go with it (`private-messages.md`).
+- People › "Report someone from a closed chat": someone who wrote to you, after the chat has closed.
+
 Reporting works for up to **48 hours** after a room ends.
 
 ## Sheet 1: Who
@@ -31,6 +34,8 @@ Reporting works for up to **48 hours** after a room ends.
 - Button: **Send report** (primary).
 
 ### If "Someone may be in danger" is chosen
+**Changed 2026-12-25 (Sammy):** the button reads "Alert the Circles team" and opens the danger page (`docs/BUILD_NOTES.md` part 24), which saves the urgent report and offers Call 112 and Block and report.
+
 Before sending, show a banner at the top: "If someone is in danger right now, contact emergency services." with **See help options** (opens Need more help). The report is marked **urgent** in the console.
 
 ## Sheet 3: Report sent
@@ -47,6 +52,7 @@ Reached from mini profile, host actions, report sent (switch), saved people.
 - What it does, as three short check rows:
   - You won't be matched into the same room.
   - You won't see each other's rooms in Live or Search.
+  - You can't write to each other.
   - Any save between you is removed. They aren't told.
 - Buttons: **Block** (danger) and Cancel. Scrim tap does not dismiss.
 - If both of you are in a room right now: after blocking, the blocker is offered **Move me to another room** (primary) or **Stay for now**.

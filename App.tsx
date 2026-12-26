@@ -9,8 +9,11 @@ import { Nunito_700Bold } from '@expo-google-fonts/nunito/700Bold';
 import { Nunito_800ExtraBold } from '@expo-google-fonts/nunito/800ExtraBold';
 import type { Session } from '@supabase/supabase-js';
 import { Button } from './src/components/Button';
+import { SomethingWrong } from './src/components/SomethingWrong';
 import { Text } from './src/components/Text';
-import { missingConfig } from './src/config';
+import { EMAIL_ENABLED, missingConfig } from './src/config';
+import { HereProvider } from './src/rooms/here';
+import { stepBack } from './src/lib/backStep';
 import { supabase } from './src/lib/supabase';
 import { useProfile } from './src/lib/useProfile';
 import { isAdult, realEmail } from './src/lib/validation';
@@ -20,15 +23,21 @@ import { AgeScreen } from './src/screens/AgeScreen';
 import { ConfigMissingScreen } from './src/screens/ConfigMissingScreen';
 import { NicknameScreen, PickLookScreen } from './src/screens/NicknameScreen';
 import { afterSignUp } from './src/screens/SignUpScreen';
-import { rememberUnderAge, underAgeUntil } from './src/lib/underAge';
+import { clearUnderAge, rememberUnderAge, underAgeUntil } from './src/lib/underAge';
 import { RoomScreen } from './src/screens/RoomScreen';
 import { BlockedScreen, EditProfileScreen, HelpContactScreen, ManageAccountScreen, NotificationsScreen } from './src/screens/MePages';
+import { PrivateChatScreen } from './src/screens/PrivateChatScreen';
+import { myPrivateChats, type PrivatePerson } from './src/lib/privateChat';
 import { ActivityScreen } from './src/screens/ActivityScreen';
 import { WatchScreen } from './src/screens/home/WatchScreen';
 import { HostApplyScreen } from './src/screens/HostApplyScreen';
+import { AlertsScreen } from './src/screens/AlertsScreen';
+import { DangerSheet } from './src/components/DangerSheet';
+import { teamAlerts, type Danger } from './src/lib/danger';
 import { HostToolsScreen } from './src/screens/HostToolsScreen';
 import { AfterRoomScreen } from './src/screens/AfterRoomScreen';
 import { PausedScreen } from './src/screens/PausedScreen';
+import { TeamNoteScreen } from './src/screens/TeamNoteScreen';
 import { HomeScreen, type DoorName } from './src/screens/home/HomeScreen';
 import { LearnScreen } from './src/screens/home/LearnScreen';
 import { MeScreen } from './src/screens/home/MeScreen';
@@ -36,13 +45,14 @@ import { PlayDoorScreen } from './src/screens/home/PlayDoorScreen';
 import { SupportDoorScreen } from './src/screens/home/SupportDoorScreen';
 import { StartScreen, type StartWhen } from './src/screens/StartScreen';
 import { GroupScreen } from './src/screens/GroupScreen';
+import { TITLE_MAX } from './src/rooms/start';
 import { canGoIn, type Group } from './src/rooms/schedule';
 import { clearReminders, onReminderTap } from './src/lib/reminders';
 import { forgetPush, registerPush } from './src/lib/push';
 import { LearnSubjectScreen } from './src/screens/home/LearnSubjectScreen';
 import { TalkDoorScreen } from './src/screens/home/TalkDoorScreen';
-import { myBan, type Ban } from './src/lib/safety';
-import { deleteMyAccount, type RoomRequest } from './src/rooms/api';
+import { myBan, myTeamNotes, type Ban, type TeamNote } from './src/lib/safety';
+import { deleteMyAccount, type RoomInfo, type RoomRequest } from './src/rooms/api';
 import { LegalModal } from './src/components/LegalModal';
 import { PRIVACY, TERMS } from './src/content/legal';
 import { parseLink, type LinkTarget } from './src/lib/links';
@@ -51,10 +61,12 @@ import { SignInFlow } from './src/screens/SignInFlow';
 import { TabBar, TabsProvider, type Tab } from './src/navigation/TabBar';
 import { ExploreScreen } from './src/screens/tabs/ExploreScreen';
 import { GroupsScreen } from './src/screens/tabs/GroupsScreen';
-import { forgetVisits, rememberVisit } from './src/lib/roomHistory';
+import { askFirst } from './src/lib/ask';
+import { forgetHere, forgetVisits, hereAfterRefresh, rememberHere, rememberVisit } from './src/lib/roomHistory';
 import { forgetInvitationsSeen, hasNewInvitations, myInvitations } from './src/rooms/invitations';
 import { UnderAgeScreen } from './src/screens/UnderAgeScreen';
-import { space, useColors } from './src/theme';
+import { AlertTriangle } from 'lucide-react-native';
+import { border, size, space, useColors } from './src/theme';
 
 function Centered({ children }: { children?: React.ReactNode }) {
   const colors = useColors();
@@ -64,6 +76,33 @@ function Centered({ children }: { children?: React.ReactNode }) {
     >
       {children ?? <ActivityIndicator color={colors.textMeta} />}
     </View>
+  );
+}
+
+// Starting up. On a dead connection that would be a blank page, so after a few seconds it says so.
+const SLOW_MS = 6000;
+function Starting({ onRetry }: { onRetry: () => void }) {
+  const [slow, setSlow] = useState(false);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    setSlow(false);
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [tries]);
+  if (!slow) return <Centered />;
+  return (
+    <Centered>
+      <Text variant="body" color="textSoft" center>
+        {"This is taking a while. Check that you're online."}
+      </Text>
+      <Button
+        label="Try again"
+        onPress={() => {
+          setTries((n) => n + 1);
+          onRetry();
+        }}
+      />
+    </Centered>
   );
 }
 
@@ -78,20 +117,6 @@ function signOut() {
       await clearReminders(data.session?.user.id ?? null);
     })
     .finally(() => void supabase.auth.signOut());
-}
-
-// Asks before doing something; Alert does nothing in a browser, so the web uses the browser's own box.
-function askFirst(title: string, body: string, ok: string, onOk: () => void, cancel = 'Cancel') {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${title}
-
-${body}`)) onOk();
-    return;
-  }
-  Alert.alert(title, body, [
-    { text: cancel, style: 'cancel' },
-    { text: ok, style: 'destructive', onPress: onOk },
-  ]);
 }
 
 // A plain message with one button.
@@ -128,6 +153,8 @@ type Screen =
   | { name: 'explore' }
   | { name: 'groups'; notice?: string; show?: 'friends' | 'groups' }
   | { name: 'group'; groupId: string; first?: Group; from: 'explore' | 'groups' }
+  // Your messages with a friend, from People.
+  | { name: 'chat'; person: PrivatePerson }
   | { name: 'addEmail' }
   | { name: 'password' }
   | {
@@ -145,8 +172,10 @@ type Screen =
   | { name: 'hosting' }
   | { name: 'editProfile' }
   | { name: 'notifications' }
+  | { name: 'alerts' }
   | { name: 'blocked' }
-  | { name: 'helpContact' }
+  // From Me, or from the under-18 page with a message begun.
+  | { name: 'helpContact'; draft?: string }
   | { name: 'manageAccount' }
   | { name: 'activity' }
   | { name: 'age'; then: RoomRequest | 'hostApply' }
@@ -164,6 +193,12 @@ function confirmLeaveFor(then: () => void) {
     { text: 'Stay', style: 'cancel' },
     { text: 'Leave and join', onPress: then },
   ]);
+}
+
+// The one-on-one to ask "How was it?" about: only the person who was helped is asked, never the host.
+function rateId(request: RoomRequest, summary: RoomSummary, meId: string): string | undefined {
+  if (request.kind === 'join' && request.oneOnOneId) return request.oneOnOneId;
+  return summary.room.oneOnOne && summary.room.sessionId && summary.seen.some((p) => p.isHost && p.id !== meId) ? summary.room.sessionId : undefined;
 }
 
 // Back from a page opened in Rooms or People: People opens on Groups, where it came from.
@@ -198,6 +233,20 @@ function SignedIn({
   const [active, setActive] = useState<{ request: RoomRequest; visit: number } | null>(null);
   const [roomShown, setRoomShown] = useState(false);
   const [canMinimise, setCanMinimise] = useState(false);
+  // The room you're in is remembered the moment you're in it, not only when you leave, so a refresh or a
+  // closed app never loses it (on this phone only, never support rooms).
+  const [hereId, setHereId] = useState<string | null>(null);
+  // The night it belongs to, when it's a room of the nightly hour.
+  const [hereNight, setHereNight] = useState<string | null>(null);
+  const onHere = useCallback(
+    (room: RoomInfo) => {
+      setHereId(room.id);
+      setHereNight(room.nightlyId ?? null);
+      rememberHere(session.user.id, room);
+      void rememberVisit(session.user.id, room);
+    },
+    [session.user.id],
+  );
   const insets = useSafeAreaInsets();
   // The age is asked inside the app, before the first room (Sammy, 2026-10-12): rooms are live voice
   // with strangers, so 18+ (CLAUDE.md, Never list). The room server checks it too.
@@ -205,9 +254,6 @@ function SignedIn({
   dobRef.current = state.status === 'ready' ? state.profile.dateOfBirth ?? null : null;
   // Under 18 answered on this phone before (any account): rooms stay closed until their 18th birthday.
   const underAgeRef = useRef(0);
-  useEffect(() => {
-    void underAgeUntil().then((until) => (underAgeRef.current = until));
-  }, []);
   // Straight in: a link, a reminder, or a room moving you on ("Move me to another room").
   const goToRoom = useCallback((request: RoomRequest) => {
     const dob = dobRef.current;
@@ -220,6 +266,18 @@ function SignedIn({
   // Answered the age question: on into the room, or the kind "rooms are for adults" page.
   const dobNow = state.status === 'ready' ? state.profile.dateOfBirth : null;
   useEffect(() => {
+    void (dobNow && isAdult(new Date(dobNow)) ? clearUnderAge(session.user.id) : Promise.resolve())
+      .then(underAgeUntil)
+      .then((until) => (underAgeRef.current = until));
+  }, [dobNow, session.user.id]);
+  // Under 18, answered on any page that asks (starting something, joining a group, a one-on-one).
+  const minorNow = !!dobNow && !isAdult(new Date(dobNow));
+  const askedElsewhere = screen.name === 'start' || screen.name === 'group' || screen.name === 'door';
+  useEffect(() => {
+    if (!minorNow || !dobNow || !askedElsewhere) return;
+    void rememberUnderAge(dobNow, session.user.id).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
+  }, [minorNow, dobNow, askedElsewhere, session.user.id]);
+  useEffect(() => {
     if (screen.name !== 'age' || !dobNow) return;
     if (isAdult(new Date(dobNow))) {
       const then = screen.then;
@@ -230,16 +288,23 @@ function SignedIn({
       setScreen({ name: 'home' });
       goToRoom(then);
     } else {
-      void rememberUnderAge(dobNow).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
+      void rememberUnderAge(dobNow, session.user.id).then(() => underAgeUntil().then((until) => (underAgeRef.current = until)));
       setScreen({ name: 'under18' });
     }
-  }, [screen, dobNow, goToRoom]);
+  }, [screen, dobNow, goToRoom, session.user.id]);
   // From a page while minimised in a room: joining another leaves this one, so ask first.
   const activeNow = useRef(active);
   activeNow.current = active;
+  const hereNow = useRef(hereId);
+  hereNow.current = hereId;
+  const nightNow = useRef(hereNight);
+  nightNow.current = hereNight;
   const openRoom = useCallback(
     (request: RoomRequest) => {
       if (!activeNow.current) return goToRoom(request);
+      // The room you're already in: just open it again.
+      if (request.kind === 'join' && request.roomId === hereNow.current) return setRoomShown(true);
+      if (request.kind === 'scheduled' && request.scheduledId === nightNow.current) return setRoomShown(true);
       confirmLeaveFor(() => goToRoom(request));
     },
     [goToRoom],
@@ -247,6 +312,7 @@ function SignedIn({
   const [ban, setBan] = useState<Ban | null>(null);
   // A room link waits until we know whether the account is paused.
   const [banChecked, setBanChecked] = useState(false);
+  const checkNotes = useRef<() => void>(() => {});
   // A reminder tapped on the lock screen: its room opens once the person is ready, like a link.
   const [reminderRequest, setReminderRequest] = useState<RoomRequest | null>(null);
   const colors = useColors();
@@ -273,6 +339,30 @@ function SignedIn({
           else setReminderRequest({ kind: 'scheduled', scheduledId });
         },
         () => setScreen((now) => (now.name === 'after' ? now : { name: 'groups', show: 'groups' })),
+        (kind, data) => {
+          // Shown over everything as soon as they're not in a room.
+          if (kind === 'team_note') return checkNotes.current();
+          // A room you're in is minimised, never left, so the message shows.
+          if (kind === 'message') setRoomShown(false);
+          setScreen((now) =>
+            now.name === 'after'
+              ? now
+              : kind === 'message'
+                ? typeof data.from === 'string' && typeof data.name === 'string'
+                  ? { name: 'chat', person: { id: data.from, nickname: data.name } }
+                  : { name: 'groups', show: 'friends' }
+              : kind === 'one_on_one_request'
+                ? { name: 'hosting' }
+                : kind === 'people_here'
+                  ? { name: 'explore' }
+                  : { name: 'door', door: 'support' },
+          );
+        },
+        // Over whatever is open: a room is minimised, never left.
+        () => {
+          setRoomShown(false);
+          setScreen({ name: 'alerts' });
+        },
       ),
     [],
   );
@@ -282,6 +372,25 @@ function SignedIn({
       .then(setBan)
       .catch(() => {})
       .finally(() => setBanChecked(true));
+  }, []);
+
+  // Notes from the Circles team (a warning, an answer): one at a time, before anything else, but never in the
+  // middle of a room. Looked for when Circles opens or comes back, and after a room.
+  const [notes, setNotes] = useState<TeamNote[]>([]);
+  checkNotes.current = () =>
+    void myTeamNotes()
+      .then(setNotes)
+      .catch(() => {});
+  useEffect(() => {
+    checkNotes.current();
+    const sub = AppState.addEventListener('change', (now) => {
+      if (now !== 'active') return;
+      checkNotes.current();
+      void myBan()
+        .then(setBan)
+        .catch(() => {});
+    });
+    return () => sub.remove();
   }, []);
 
   // Opened from a room link: go to that room once they have a nickname (the age is asked on the way).
@@ -294,6 +403,14 @@ function SignedIn({
     goToRoom(pendingRequest);
     onPendingUsed();
   }, [ready, busy, pendingRequest, onPendingUsed, goToRoom]);
+  // Web: refreshed while in a room. You land back in it, mic off as always.
+  const refreshChecked = useRef(false);
+  useEffect(() => {
+    if (!ready || refreshChecked.current) return;
+    refreshChecked.current = true;
+    const here = pendingRequest || busy ? null : hereAfterRefresh(session.user.id);
+    if (here) goToRoom({ kind: 'join', roomId: here.roomId, ...(here.door === 'learn' ? {} : { door: here.door }) });
+  }, [ready, busy, pendingRequest, session.user.id, goToRoom]);
   // Once ready: this phone's address for invitation alerts, if notifications are already allowed.
   useEffect(() => {
     if (!ready) return;
@@ -305,19 +422,45 @@ function SignedIn({
     return () => sub.remove();
   }, [ready]);
 
-  // The dot on the Groups tab: a new invitation since Groups was last opened. Checked every minute.
+  // Danger was pressed: the page opens over everything, and stays when blocking takes you out of the room.
+  const [danger, setDanger] = useState<Danger | null>(null);
+  // The Circles team: how many danger alerts nobody has opened or dealt with. Null for everyone else.
+  const [teamOpen, setTeamOpen] = useState<{ unseen: number; open: number } | null>(null);
+  const onAlerts = screen.name === 'alerts';
+  useEffect(() => {
+    if (!ready) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const check = () =>
+      void teamAlerts()
+        .then((list) => {
+          setTeamOpen(list && { unseen: list.filter((a) => !a.seen && !a.done && !a.mistake).length, open: list.filter((a) => !a.done && !a.mistake).length });
+          // Everyone else is asked once, not every 15 seconds.
+          if (!list && timer) clearInterval(timer);
+        })
+        .catch(() => {});
+    check();
+    timer = setInterval(check, 15_000);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [ready, onAlerts]);
+
+  // The dot on the Groups tab: a new invitation since Groups was last opened, or a friend's message you
+  // haven't read. Checked every half a minute.
   const [groupsDot, setGroupsDot] = useState(false);
   const clearGroupsDot = useCallback(() => setGroupsDot(false), []);
   const onGroups = screen.name === 'groups';
   useEffect(() => {
     if (!ready || onGroups) return;
     const check = () =>
-      void myInvitations()
-        .then((list) => hasNewInvitations(session.user.id, list))
-        .then(setGroupsDot)
+      void Promise.all([
+        myInvitations().then((list) => hasNewInvitations(session.user.id, list)),
+        myPrivateChats().then((list) => (list ?? []).some((c) => c.friend && c.unread > 0), () => false),
+      ])
+        .then(([invited, written]) => setGroupsDot(invited || written))
         .catch(() => {});
     check();
-    const timer = setInterval(check, 60_000);
+    const timer = setInterval(check, 30_000);
     return () => clearInterval(timer);
   }, [ready, onGroups, session.user.id]);
 
@@ -328,30 +471,53 @@ function SignedIn({
   }, [ready, busy, reminderRequest, goToRoom]);
 
   // Android back button: back to Home from any page. In a room it minimises, so voice isn't lost by accident.
+  const goBack = useRef<() => boolean>(() => false);
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    goBack.current = () => {
       // In a room: minimise while connected; on its other screens (ended, no host…) do nothing, as before.
       if (roomShown && active) {
         if (canMinimise) setRoomShown(false);
         return true;
       }
+      if (stepBack()) return true;
       // Minimised on Home: stay in the app, so the room isn't cut off.
       if (screen.name === 'home') return !!active;
       // Back returns to where you came from.
       if (screen.name === 'start' && screen.from) setScreen(backTo(screen.from));
       else if (screen.name === 'group') setScreen(backTo(screen.from));
+      else if (screen.name === 'chat') setScreen({ name: 'groups', show: 'friends' });
       else if (screen.name === 'start')
         setScreen(screen.door === 'learn' ? { name: 'learn', subject: screen.subject ?? '' } : { name: 'door', door: screen.door });
       else if (screen.name === 'learn') setScreen({ name: 'door', door: 'learn' });
-      else if (['addEmail', 'password', 'hosting', 'editProfile', 'notifications', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)) setScreen({ name: 'me' });
+      else if (['addEmail', 'password', 'hosting', 'editProfile', 'notifications', 'alerts', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)) setScreen({ name: 'me' });
       else if (screen.name === 'hostApply') setScreen(screen.from === 'support' ? { name: 'door', door: 'support' } : { name: 'hosting' });
       else setScreen({ name: 'home' });
       return true;
-    });
-    return () => sub.remove();
+    };
   }, [screen, roomShown, active, canMinimise]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => goBack.current());
+    return () => sub.remove();
+  }, []);
+  // The browser's Back button does the same: on any page it goes back to where you came from, and in a
+  // room it never leaves Circles and drops the call.
+  const holdBack = !!active || screen.name !== 'home';
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !holdBack) return;
+    const stay = () => window.history.pushState({ circles: 'room' }, '');
+    const onBack = () => {
+      stay();
+      goBack.current();
+    };
+    stay();
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+      if ((window.history.state as { circles?: string } | null)?.circles === 'room') window.history.back();
+    };
+  }, [holdBack]);
 
-  if (state.status === 'loading') return <Centered />;
+  if (state.status === 'loading') return <Starting onRetry={() => void reload()} />;
   if (state.status === 'error') {
     return (
       <Centered>
@@ -367,6 +533,9 @@ function SignedIn({
   const { nickname } = state.profile;
   if (!nickname) return <NicknameScreen onSaved={() => void reload()} onBack={signOut} />;
   if (ban) return <PausedScreen ban={ban} onLogOut={() => confirmSignOut()} onDelete={confirmDeleteAccount} />;
+  if (notes.length > 0 && !active && !danger) {
+    return <TeamNoteScreen key={notes[0].id} note={notes[0]} onSeen={() => setNotes((all) => all.slice(1))} />;
+  }
 
   const me = { id: session.user.id, nickname };
   // Hosting needs the 18+ answer: asked first, before the long form.
@@ -388,7 +557,7 @@ function SignedIn({
         ? screen.name
         : screen.name === 'group'
           ? screen.from
-          : ['hosting', 'notifications', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)
+          : ['hosting', 'notifications', 'alerts', 'blocked', 'helpContact', 'manageAccount'].includes(screen.name)
             ? 'me'
             : null;
   const roomOpen = !!active && roomShown;
@@ -396,7 +565,21 @@ function SignedIn({
   // dropped, when it's minimised or opened again.
   return (
     <TabsProvider value={tabs}>
+      <HereProvider value={hereId}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {teamOpen && teamOpen.unseen > 0 && !onAlerts ? (
+          <View style={{ paddingTop: insets.top + space[2], paddingHorizontal: space.gutter }}>
+            <Button
+              label={teamOpen.unseen === 1 ? 'Someone pressed danger. Open it' : `${teamOpen.unseen} danger alerts. Open them`}
+              icon={<AlertTriangle size={size.iconButton20} color={colors.danger} strokeWidth={size.iconStroke} />}
+              style={{ borderWidth: border.selected, borderColor: colors.danger }}
+              onPress={() => {
+                setRoomShown(false);
+                setScreen({ name: 'alerts' });
+              }}
+            />
+          </View>
+        ) : null}
         {roomOpen ? null : <View style={{ flex: 1 }}>{renderPage()}</View>}
         {active ? (
           // Minimised with no tab bar under it (Start, after a room…): clear of the phone's gesture bar.
@@ -409,16 +592,22 @@ function SignedIn({
               onMinimise={() => setRoomShown(false)}
               onExpand={() => setRoomShown(true)}
               onCanMinimise={setCanMinimise}
-              onLeft={(summary) => {
+              onHere={onHere}
+              onDanger={setDanger}
+              onLeft={(summary, straightHome) => {
                 const request = active.request;
                 setActive(null);
                 setRoomShown(false);
+                setHereId(null);
+                setHereNight(null);
+                forgetHere();
                 // For Home's "Go back in" and "For you", kept on this phone (never support rooms).
                 if (summary) void rememberVisit(me.id, summary.room);
-                if (summary) setScreen({ name: 'after', summary, oneOnOneId: request.kind === 'join' ? request.oneOnOneId : undefined });
+                if (summary) setScreen({ name: 'after', summary, oneOnOneId: rateId(request, summary, me.id) });
                 // A room that never started: back to the form, with what they typed still there.
-                else if (request.kind === 'create') setScreen({ name: 'start', door: request.door, draft: request });
+                else if (request.kind === 'create' && !straightHome) setScreen({ name: 'start', door: request.door, draft: request });
                 else home();
+                checkNotes.current();
                 void myBan()
                   .then(setBan)
                   .catch(() => {});
@@ -427,6 +616,7 @@ function SignedIn({
             />
           </View>
         ) : null}
+        {danger ? <DangerSheet me={me.id} danger={danger} onClose={() => setDanger(null)} /> : null}
         {tab && !roomOpen ? (
           <TabBar
             current={tab}
@@ -441,13 +631,25 @@ function SignedIn({
           />
         ) : null}
       </View>
+      </HereProvider>
     </TabsProvider>
   );
 
   function renderPage() {
     switch (screen.name) {
       case 'after':
-        return <AfterRoomScreen me={me} summary={screen.summary} oneOnOneId={screen.oneOnOneId} onDone={home} />;
+        return (
+          <AfterRoomScreen
+            key={screen.summary.room.id}
+            me={me}
+            summary={screen.summary}
+            oneOnOneId={screen.oneOnOneId}
+            onDanger={setDanger}
+            onDone={home}
+            onEnter={enter}
+            onAddEmail={EMAIL_ENABLED && !realEmail(session.user.email) ? () => setScreen({ name: 'addEmail' }) : undefined}
+          />
+        );
       case 'hostApply':
         return (
           <HostApplyScreen
@@ -467,13 +669,16 @@ function SignedIn({
         );
       case 'notifications':
         return <NotificationsScreen me={me} onBack={() => setScreen({ name: 'me' })} />;
+      case 'alerts':
+        return <AlertsScreen onBack={() => setScreen({ name: 'me' })} />;
       case 'blocked':
         return <BlockedScreen me={me} onBack={() => setScreen({ name: 'me' })} />;
       case 'helpContact':
-        return <HelpContactScreen onBack={() => setScreen({ name: 'me' })} />;
+        return screen.draft ? <HelpContactScreen draft={screen.draft} backLabel="Back to Home" onBack={home} /> : <HelpContactScreen onBack={() => setScreen({ name: 'me' })} />;
       case 'hosting':
         return (
           <HostToolsScreen
+            me={me}
             onBack={() => setScreen({ name: 'me' })}
             onEnter={enter}
             onApply={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'hosting' }))}
@@ -487,6 +692,8 @@ function SignedIn({
             notice={screen.notice}
             onEdit={() => setScreen({ name: 'editProfile' })}
             onNotifications={() => setScreen({ name: 'notifications' })}
+            alertsOpen={teamOpen && teamOpen.open}
+            onAlerts={() => setScreen({ name: 'alerts' })}
             onBlocked={() => setScreen({ name: 'blocked' })}
             onHelpContact={() => setScreen({ name: 'helpContact' })}
             onHosting={() => setScreen({ name: 'hosting' })}
@@ -500,7 +707,7 @@ function SignedIn({
         // Stay signed in after an answer, so the same phone can't just try another date.
         return <AgeScreen onSaved={() => void reload()} onBack={home} />;
       case 'under18':
-        return <UnderAgeScreen onClose={home} />;
+        return <UnderAgeScreen onClose={home} onWrongDate={() => setScreen({ name: 'helpContact', draft: 'My birth date is wrong. I was born on ' })} />;
       case 'look':
         return <PickLookScreen me={me} onDone={home} />;
       case 'activity':
@@ -526,6 +733,7 @@ function SignedIn({
         return (
           <PasswordScreen
             title={recovering ? 'Make a new password' : 'Your password'}
+            askCurrent={!recovering}
             onClose={() => setScreen({ name: 'me' })}
             onSaved={() => setScreen({ name: 'me', notice: 'Password saved.' })}
           />
@@ -558,6 +766,7 @@ function SignedIn({
               )
             }
             onStart={enter}
+            onAgeSaved={() => void reload()}
           />
         );
       case 'door':
@@ -565,7 +774,7 @@ function SignedIn({
         if (screen.door === 'talk') {
           return (
             <TalkDoorScreen
-              nickname={me.nickname}
+              me={me}
               onBack={home}
               onEnter={enter}
               onStart={() => setScreen({ name: 'start', door: 'talk' })}
@@ -573,10 +782,10 @@ function SignedIn({
           );
         }
         if (screen.door === 'support') {
-          return <SupportDoorScreen onBack={home} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
+          return <SupportDoorScreen onDanger={setDanger} me={me} onBack={home} onAgeSaved={() => void reload()} onEnter={enter} onBecomeHost={() => (needsAge() ? setScreen(needsAge()!) : setScreen({ name: 'hostApply', from: 'support' }))} />;
         }
         if (screen.door === 'play') {
-          return <PlayDoorScreen onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;
+          return <PlayDoorScreen me={me} onBack={home} onEnter={enter} onStart={() => setScreen({ name: 'start', door: 'play' })} />;
         }
         return <LearnScreen onBack={home} onEnter={enter} onOpenSubject={(subject) => setScreen({ name: 'learn', subject })} />;
       case 'group':
@@ -588,6 +797,20 @@ function SignedIn({
             backLabel={screen.from === 'explore' ? 'Back to Rooms' : 'Back to People'}
             onBack={() => setScreen(backTo(screen.from))}
             onEnter={enter}
+            onAgeSaved={() => void reload()}
+          />
+        );
+      case 'chat':
+        return (
+          <PrivateChatScreen
+            key={screen.person.id}
+            me={me}
+            person={screen.person}
+            onBack={(notice) => setScreen({ name: 'groups', show: 'friends', notice })}
+            onInvite={(p) =>
+              enter({ kind: 'create', door: 'talk', title: `${me.nickname} and ${p.nickname}`.slice(0, TITLE_MAX), topic: null, capacity: 6, private: true, invite: [p.id] })
+            }
+            onDanger={setDanger}
           />
         );
       case 'explore':
@@ -617,6 +840,8 @@ function SignedIn({
             onStartGroup={() => setScreen({ name: 'start', door: 'talk', from: 'groups', when: 'weekly' })}
             onOpenGroup={(groupId, first) => setScreen({ name: 'group', groupId, first, from: 'groups' })}
             onSeenInvitations={clearGroupsDot}
+            onOpenChat={(person) => setScreen({ name: 'chat', person })}
+            onDanger={setDanger}
             onEnter={enter}
             onExplore={() => setScreen({ name: 'explore' })}
           />
@@ -630,6 +855,8 @@ function SignedIn({
               onOpen={(door) => setScreen(door === 'people' ? { name: 'groups', show: 'friends' } : { name: 'door', door })}
               onEnter={enter}
               onExplore={() => setScreen({ name: 'explore' })}
+              hereId={hereId}
+              hereNight={hereNight}
               onActivity={() => setScreen({ name: 'activity' })}
             />
           </>
@@ -639,9 +866,12 @@ function SignedIn({
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_800ExtraBold });
+  // A letter shape that can't load is never a reason for a blank page: the phone's own is used.
+  const [fontsReady, fontsFailed] = useFonts({ Nunito_400Regular, Nunito_700Bold, Nunito_800ExtraBold });
   const [session, setSession] = useState<Session | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const fontsLoaded = fontsReady || !!fontsFailed;
+  const [tries, setTries] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const missing = missingConfig();
   // A room link or legal page this app was opened with (web address, or circles:// on phones).
@@ -671,20 +901,21 @@ export default function App() {
 
   useEffect(() => {
     if (missing.length > 0) return;
-    void supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionChecked(true);
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => {})
+      .finally(() => setSessionChecked(true));
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
       if (event === 'PASSWORD_RECOVERY') setRecovering(true);
       if (event === 'SIGNED_OUT') setRecovering(false);
     });
     return () => data.subscription.unsubscribe();
-  }, [missing.length]);
+  }, [missing.length, tries]);
 
   let content;
-  if (!fontsLoaded || (missing.length === 0 && !sessionChecked)) content = <Centered />;
+  if (!fontsLoaded || (missing.length === 0 && !sessionChecked)) content = <Starting onRetry={() => setTries((n) => n + 1)} />;
   else if (missing.length > 0) content = <ConfigMissingScreen missing={missing} />;
   else if (!session) {
     content = (
@@ -713,7 +944,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      {content}
+      <SomethingWrong>{content}</SomethingWrong>
       <LegalModal doc={link.page === 'privacy' ? PRIVACY : link.page === 'terms' ? TERMS : null} onClose={clearLink} />
     </SafeAreaProvider>
   );

@@ -383,7 +383,7 @@ The circle-of-seats drawing (or another simple shape drawing), one `title`, one 
 ## 9. Navigation
 
 - **A bottom bar with four tabs: Home, Explore, Groups, Me** (Sammy's decision, 2026-10-08; this replaces "No tab bar"). Home is still the house: every door is visible on it. Explore is what's happening, Groups is what's yours, and Me is you. Full rules: `docs/design/pages/tabs.md`. Each door opens its own page; back returns to where you came from.
-- **Home, top to bottom:** greeting with the bell and your avatar (Me); the question "What brings you in tonight?"; the **support line** ("Need someone to talk to? Come in"); four door tiles in a 2 × 2 grid (I'm bored, I want to talk, Learn together, My people); Coming up; a quiet "38 people in rooms right now".
+- **Home, top to bottom:** greeting with the bell and your avatar (Me); the question "What brings you in tonight?"; the **support line** ("Need someone to talk to? Come in"); four door tiles in a 2 × 2 grid (I'm bored, I want to talk, Learn together, My people); the nightly hour; Coming up; a quiet "38 people in rooms right now".
 - **The support line** is always first under the question, on every visit, in the same place. Warm tint (`emberTint`), heart icon, "Come in" in `emberText` with a chevron. Gentle, never an alarm, never moved below games.
 - **Door pages** share one shape: title, one line, one ember "now" button with a helper line, then ways to browse, then "Start one" as a quiet link. See `docs/design/pages/doors.md`.
 - **Me** is the fourth tab: profile, saved people, thank-yous, settings; later payments, Circles Plus, host tools.
@@ -434,6 +434,8 @@ The circle-of-seats drawing (or another simple shape drawing), one `title`, one 
 | Play space, games, watch-along, quiz, take turns | `docs/design/pages/play.md` |
 | Game mode: the full game screen, movement, sound, buzz | `docs/design/pages/game-mode.md` |
 | Bottom bar; Home changes; Explore, Groups, Me | `docs/design/pages/tabs.md` |
+| Lit doors on Home; the nightly hour | `docs/design/pages/nightly-hour.md` |
+| Private messages: friends' chats, messages in a room | `docs/design/pages/private-messages.md` |
 | Room preview | `docs/design/pages/room-preview.md` |
 | Notifications | `docs/design/pages/notifications.md` |
 | Group detail (was Circle detail) | `docs/design/pages/circle-detail.md` (same page shape for every group; paid version in `docs/design/pages/paid-groups.md`) |
@@ -455,10 +457,11 @@ Page files were written before version 2. Where they mention old token names, re
 2. **Tiles in a grid share one structure.** Icon tile at the top, title plus one short line at the bottom. Descriptions fit on one line (cut with an ellipsis if a name is long) so titles line up across columns.
 3. **Icons in tiles are enclosed.** 20 px icon in a 40 px tinted square (radius 12). Never a bare icon scaled up to fill space.
 4. **Small toggles show state with the icon.** A reminder bell is outline when off and filled when on, with no ring. The 2 px warm-white ring is only for choices with words (Saved, a picked mood, a radio card).
-5. **Stand out by place before colour.** The support line is the same surface as the doors, full width, first, with a soft lamp glow. Don't make it a coloured block.
-6. **No shapes that look like missing content.** Avatars always have an initial or picture; empty seats are dashed and labelled.
-7. **Write copy for the space.** If a line wraps leaving one word on its own, shorten it. Rows and tiles get one line of detail.
-8. **Centre the main thing in leftover space.** On game and invite screens, centre the card or picture between the header and the controls.
+5. **Lit doors** (Sammy, 2026-12-25). Lamp light means people. A Home door with people inside and a seat free, and the nightly hour while people are in it, has warm light from under it, always with the number of people in words. It isn't an ember element: nothing else on the card turns ember, and a page can have several. Unlit is the normal look, never greyed. The support door's lamp is always on and says nothing about who is there. Rules: `docs/design/pages/nightly-hour.md`.
+6. **Stand out by place before colour.** The support line is the same surface as the doors, full width, first, with a soft lamp glow. Don't make it a coloured block.
+7. **No shapes that look like missing content.** Avatars always have an initial or picture; empty seats are dashed and labelled.
+8. **Write copy for the space.** If a line wraps leaving one word on its own, shorten it. Rows and tiles get one line of detail.
+9. **Centre the main thing in leftover space.** On game and invite screens, centre the card or picture between the header and the controls.
 
 ## 13. Before handing a screen to Sammy
 

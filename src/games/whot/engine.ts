@@ -12,6 +12,8 @@ import { shuffle, type TableGame } from '../tableGame';
 
 export type Shape = 'circle' | 'triangle' | 'cross' | 'square' | 'star';
 export const SHAPES: Shape[] = ['circle', 'triangle', 'cross', 'square', 'star'];
+// "circles", "crosses": when someone calls a shape.
+export const plural = (shape: Shape) => (shape === 'cross' ? 'crosses' : `${shape}s`);
 // A card is "shape-number", or "whot-20".
 export type Card = string;
 
@@ -48,6 +50,9 @@ export type WhotGame = {
   need: Shape | null;
   turn: number;
   turnAt: number;
+  // The clock of the phone running the game when this was sent, so each phone can count down on its own.
+  sentAt?: number;
+  // A person, or 'draw' when the market finished and the lowest hands are level.
   winner: string | null;
   last: string;
   startedBy: string;
@@ -127,10 +132,17 @@ export const whot: TableGame<WhotGame> = {
     const m = raw as Partial<WhotMove> & Record<string, unknown>;
     if (m?.type === 'market') {
       const d = draw(g, 1);
-      // No cards left anywhere: whoever holds the fewest wins this game.
+      // No cards left anywhere: whoever holds the fewest wins this game. Level: nobody does.
       if (d.cards.length === 0) {
-        const fewest = [...g.players].sort((a, b) => (g.hands[a]?.length ?? 0) - (g.hands[b]?.length ?? 0))[0];
-        return { ...g, turnAt: now, winner: fewest, last: `The market is finished. ${name(g, fewest)} has the fewest cards and wins` };
+        const held = (p: string) => g.hands[p]?.length ?? 0;
+        const low = Math.min(...g.players.map(held));
+        const fewest = g.players.filter((p) => held(p) === low);
+        const cards = `${low} ${low === 1 ? 'card' : 'cards'}`;
+        if (fewest.length > 1) {
+          const who = `${fewest.slice(0, -1).map((p) => name(g, p)).join(', ')} and ${name(g, fewest[fewest.length - 1])}`;
+          return { ...g, turnAt: now, winner: 'draw', last: `The market is finished. ${who} are level with ${cards} each` };
+        }
+        return { ...g, turnAt: now, winner: fewest[0], last: `The market is finished. ${name(g, fewest[0])} has the fewest cards, ${cards}` };
       }
       const hands = { ...d.g.hands, [by]: [...(d.g.hands[by] ?? []), ...d.cards] };
       return { ...d.g, hands, turn: nextIndex(g, g.turn), turnAt: now, last: `${name(g, by)} went to market` };
@@ -167,7 +179,7 @@ export const whot: TableGame<WhotGame> = {
       }
       return { ...next, last: `General market! ${name(g, by)} plays again` };
     }
-    if (card.shape === 'whot') return { ...next, turn: after, last: `${name(g, by)} wants ${m.shape}s` };
+    if (card.shape === 'whot') return { ...next, turn: after, last: `${name(g, by)} wants ${plural(m.shape as Shape)}` };
     return { ...next, turn: after, last: `${name(g, by)} played ${card.shape} ${card.n}` };
   },
   winnerKey: (g) => g.winner,
@@ -175,7 +187,7 @@ export const whot: TableGame<WhotGame> = {
     const counts: Record<string, number> = {};
     for (const p of g.players) counts[p] = g.hands[p]?.length ?? 0;
     const { hands: _hands, market, ...rest } = g;
-    return { ...rest, counts, market: market.length };
+    return { ...rest, counts, market: market.length, sentAt: Date.now() };
   },
   secretFor(g, person) {
     return g.hands[person] ?? null;
@@ -185,6 +197,7 @@ export const whot: TableGame<WhotGame> = {
     // Too long: they go to market, and the game moves on.
     return whot.apply(g, { type: 'market' }, g.players[g.turn], now);
   },
+  shift: (g, ms) => ({ ...g, turnAt: g.turnAt + ms }),
   leave(g, person) {
     if (!g.players.includes(person)) return g;
     const players = g.players.filter((p) => p !== person);

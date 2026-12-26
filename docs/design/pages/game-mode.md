@@ -143,7 +143,10 @@ Uses the built-in React Native `Animated` with the native driver (transform and 
 
 ## States
 - **Waiting for the starter's phone** (after reconnecting): the board is greyed, with "Getting the game back…" under it (`meta`).
-- **The starter has left:** "The game ended because Tolu left." and **Back to the room**.
+- **The starter has left:** nothing changes on screen. The next person's phone runs the game (2026-12-24). Only if no other phone can carry it on: "The game ended because Tolu left." and **Back to the room**.
+- **Someone drops out, refreshes or closes the app:** their seat is kept for 2 minutes. After that they're out of the game, and can still join again.
+- **Watching a team game:** "You're watching. Join in, and you go on the smaller team." and **Join the game**. In Whot, Mafia and Find the Impostor: "You're in the next game."
+- **A slow turn:** the last 30 seconds show a countdown, then a move is played for the team ("Time's up. …"). Ludo 60 seconds, Draughts 90, Chess 120 before the first suggestion. The clock stops while the room waits for people.
 - **Game over:** the result, "Good game. Nothing is kept: no points, no rankings." (games with a score say the line below instead), **Play again** (starter, only with enough people), and **Back to the room** (everyone).
 - **Score for the sitting** (Sammy, 2026-10-08): Ludo, Draughts, Chess in teams and Whot keep a score while people keep playing in the room.
   - Before the game starts, the starter picks **Just keep count**, **First to 3 wins** or **First to 5 wins**.

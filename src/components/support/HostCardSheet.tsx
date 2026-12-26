@@ -13,13 +13,19 @@ export function HostCardSheet({
   card,
   onClose,
   onRequest,
+  onBook,
   onReport,
+  onMessage,
 }: {
   card: HostCard | null;
   onClose: () => void;
   // Missing when you can't ask from here (it's you, or they're not offering it right now).
   onRequest?: (card: HostCard) => void;
+  // Their set times, for now or for later.
+  onBook?: (card: HostCard) => void;
   onReport?: (card: HostCard) => void;
+  // In the room with them: write to them, just the two of you.
+  onMessage?: (card: HostCard) => void;
 }) {
   const colors = useColors();
   const pro = card?.kind === 'professional';
@@ -55,8 +61,10 @@ export function HostCardSheet({
                 {card.online ? 'Online now' : 'Not online right now'}
               </Text>
               {onRequest && card.online ? <Button label="Request one-on-one" variant="primary" onPress={() => onRequest(card)} /> : null}
+              {onBook ? <Button label="Book a time" onPress={() => onBook(card)} /> : null}
             </View>
           ) : null}
+          {onMessage ? <Button label={`Message ${hostName(card)}`} onPress={() => onMessage(card)} /> : null}
           {onReport ? (
             <Pressable
               accessibilityRole="button"
@@ -98,7 +106,7 @@ export function RequestSheet({
           <View style={{ gap: space[2] }}>
             <Text variant="body">{`${BADGE[card.kind]} · ${priceWords(card)}`}</Text>
             <Text variant="meta" color="textSoft">
-              {`${hostName(card)} sees only your nickname. They have 10 minutes to say yes, and the time starts then. A session is never stopped to ask for money.`}
+              {`${hostName(card)} sees only your nickname. They have 10 minutes to say yes, and the time starts when you're both in. A session is never stopped to ask for money.`}
             </Text>
             {paid ? (
               <Text variant="meta" color="textSoft">

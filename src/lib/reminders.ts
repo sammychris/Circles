@@ -12,6 +12,8 @@ import { registerPush } from './push';
 const BEFORE_MS = 15 * 60_000;
 const CHANNEL = 'reminders';
 const KEY = (userId: string) => `circles.phoneReminders.${userId}`;
+// Booked times with a host, kept apart from the room reminders above.
+const BOOKED = (userId: string) => `circles.bookedReminders.${userId}`;
 const supported = Platform.OS !== 'web';
 
 // In a room right now? Then invitation alerts wait quietly in the list instead of sounding over the
@@ -117,6 +119,35 @@ async function syncNow(userId: string, rooms: ScheduledRoom[]): Promise<void> {
   }
 }
 
+// Your booked times with a host: one reminder 15 minutes before, with words that say nothing about what
+// it's for (anyone can see a lock screen).
+export function syncBookedReminders(userId: string, times: { id: string; startsAt: Date }[]): Promise<void> {
+  if (!supported) return Promise.resolve();
+  queue = queue.then(async () => {
+    try {
+      if (!(await Notifications.getPermissionsAsync()).granted) return;
+      const ids = JSON.parse((await AsyncStorage.getItem(BOOKED(userId))) ?? '{}') as Record<string, string>;
+      const wanted = times.filter((t) => t.startsAt.getTime() - BEFORE_MS > Date.now());
+      for (const [id, notificationId] of Object.entries(ids)) {
+        if (wanted.some((t) => t.id === id)) continue;
+        await Notifications.cancelScheduledNotificationAsync(notificationId).catch(() => {});
+        delete ids[id];
+      }
+      for (const t of wanted) {
+        if (ids[t.id]) continue;
+        ids[t.id] = await Notifications.scheduleNotificationAsync({
+          content: { title: 'Your booked time is in 15 minutes', body: 'Tap to open Circles.', data: { kind: 'booked' } },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(t.startsAt.getTime() - BEFORE_MS), channelId: CHANNEL },
+        });
+      }
+      await AsyncStorage.setItem(BOOKED(userId), JSON.stringify(ids));
+    } catch {
+      // The time is still listed in the app.
+    }
+  });
+  return queue;
+}
+
 // Room reminders on or off, kept on this phone (reminders are set by the phone itself).
 // Per account, so the next person to log in on this phone starts with reminders on.
 const REMINDERS_OFF = (userId: string) => `circles.remindersOff.${userId}`;
@@ -147,25 +178,45 @@ export function clearReminders(userId: string | null): Promise<void> {
 async function clearNow(userId: string | null): Promise<void> {
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    if (userId) await AsyncStorage.removeItem(KEY(userId));
+    if (userId) await AsyncStorage.multiRemove([KEY(userId), BOOKED(userId)]);
   } catch {
     // Nothing else to do.
   }
 }
 
 // Tapping a reminder (also when it opened the app): the scheduled room it's about, and when it starts.
-// Tapping an invitation alert: Groups, where the invitation is.
-export function onReminderTap(open: (scheduledId: string, startsAt: Date | null) => void, onInvitation?: () => void): () => void {
+// Tapping an invitation alert: Groups, where the invitation is. A danger alert (the Circles team): the alerts.
+export function onReminderTap(
+  open: (scheduledId: string, startsAt: Date | null) => void,
+  onInvitation?: () => void,
+  // Every other alert, by its kind ('booked', 'support_open', 'people_here', 'one_on_one_request'…).
+  onOther?: (kind: string, data: Record<string, unknown>) => void,
+  onDanger?: () => void,
+): () => void {
   if (!supported) return () => {};
   const take = (response: Notifications.NotificationResponse | null) => {
     const data = response?.notification.request.content.data;
     const at = typeof data?.startsAt === 'string' ? new Date(data.startsAt) : null;
     if (data?.kind === 'invitation') {
       Notifications.clearLastNotificationResponse();
+      // A friend's message travels as an invitation, which older versions know what to do with.
+      if (data.about === 'message') return onOther?.('message', data);
+      // So does a note from the Circles team.
+      if (data.about === 'team') return onOther?.('team_note', data);
       onInvitation?.();
       return;
     }
-    if (typeof data?.scheduledId !== 'string') return;
+    if (data?.kind === 'danger') {
+      Notifications.clearLastNotificationResponse();
+      onDanger?.();
+      return;
+    }
+    if (typeof data?.scheduledId !== 'string') {
+      if (typeof data?.kind !== 'string') return;
+      Notifications.clearLastNotificationResponse();
+      onOther?.(data.kind, data);
+      return;
+    }
     // Handled once: logging in again (or as someone else) never reopens it.
     Notifications.clearLastNotificationResponse();
     open(data.scheduledId, at && !isNaN(at.getTime()) ? at : null);

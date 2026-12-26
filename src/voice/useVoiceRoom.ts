@@ -12,7 +12,7 @@ import {
   type VideoTrack,
 } from 'livekit-client';
 import { playRemoteAudio, startAudio, stopAudio, stopRemoteAudio } from './audio';
-import { CHAT_KEEP, CHAT_TOPIC, cleanChat, decodeChat, encodeChat, tooFast, tooFastFrom, type ChatMessage } from '../rooms/chat';
+import { CHAT_KEEP, CHAT_TOPIC, cleanChat, chatKeys, decodeChat, encodeChat, encodeTakeBack, tooFast, tooFastFrom, type ChatMessage } from '../rooms/chat';
 import { BadTitleError, NoHostError, NotYetError, PausedError, RemovedError, RoomEndedError, RoomFullError, TooManyRoomsError, getTicket, setHandUp, type RoomInfo, type RoomRequest } from '../rooms/api';
 import {
   micPermissionGranted,
@@ -25,12 +25,17 @@ export type Person = {
   id: string;
   nickname: string;
   isMe: boolean;
+  // A trained host, in a support room.
   isHost: boolean;
+  // Whoever started this room (Talk, Play and Learn): they look after it.
+  isStarter?: boolean;
   isSpeaking: boolean;
   isMuted: boolean;
   // Sharing their screen right now (it only shows to others once they tap).
   sharingScreen: boolean;
   // Raised hand: a quiet "I'd like to say something". handAt orders hands, oldest first.
+  // Heard speaking at least once since you came in.
+  spoke?: boolean;
   handUp: boolean;
   handAt: number;
   joinedAt: number;
@@ -50,6 +55,8 @@ export type RoomStatus =
   | 'removed'
   | 'notYet'
   | 'error'
+  // Closed for everyone: a host ended the room, or a one-on-one is over.
+  | 'closed'
   | 'dropped';
 
 export type JoinNumbers = {
@@ -67,9 +74,9 @@ export type RoomSummary = { room: RoomInfo; minutes: number; seen: SeenPerson[] 
 export type DataSender = { id: string; nickname: string };
 export type DataListener = (payload: Uint8Array, from: DataSender) => void;
 
-function hostFlag(p: Participant): boolean {
+function flag(p: Participant, name: 'host' | 'starter'): boolean {
   try {
-    return !!(p.metadata && JSON.parse(p.metadata).host);
+    return !!(p.metadata && JSON.parse(p.metadata)[name]);
   } catch {
     return false;
   }
@@ -88,7 +95,8 @@ function toPerson(p: Participant, isMe: boolean): Person {
     id: p.identity,
     nickname: p.name || 'Someone',
     isMe,
-    isHost: hostFlag(p),
+    isHost: flag(p, 'host'),
+    isStarter: flag(p, 'starter'),
     isSpeaking: p.isSpeaking,
     isMuted: !p.isMicrophoneEnabled,
     sharingScreen: p.isScreenShareEnabled,
@@ -165,7 +173,7 @@ export function useVoiceRoom() {
         spoke: (before?.spoke ?? false) || p.isSpeaking,
       });
     }
-    setPeople([toPerson(current.localParticipant, true), ...remote]);
+    setPeople([toPerson(current.localParticipant, true), ...remote.map((p) => ({ ...p, spoke: !!seen.current.get(p.id)?.spoke }))]);
     setNumbers((n) => ({ ...n, quality: current.localParticipant.connectionQuality ?? ConnectionQuality.Unknown }));
   }, []);
 
@@ -175,7 +183,8 @@ export function useVoiceRoom() {
     const current = roomRef.current;
     roomRef.current = null;
     const summary: RoomSummary | null =
-      current && room
+      // Cancelled while still connecting: they were never in the room, so there's nothing to thank for.
+      current && room && connectedAt.current > 0
         ? {
             room,
             minutes: Math.max(1, Math.round((Date.now() - connectedAt.current) / 60000)),
@@ -183,6 +192,7 @@ export function useVoiceRoom() {
           }
         : null;
     if (summary) setLastSummary(summary);
+    connectedAt.current = 0;
     setStatus(finalStatus);
     setPeople([]);
     setMessages([]);
@@ -212,6 +222,7 @@ export function useVoiceRoom() {
       chatSentAt.current = [];
       chatHeardAt.current = new Map();
       setStatus('connecting');
+      connectedAt.current = 0;
       setRoom(null);
       try {
         const ticket = await getTicket(request);
@@ -282,7 +293,10 @@ export function useVoiceRoom() {
           })
           .on(RoomEvent.Disconnected, (reason) => {
             // A trained host removed this person: say so, instead of "you were disconnected".
-            if (roomRef.current === lkRoom) void leaveRef.current(reason === DisconnectReason.PARTICIPANT_REMOVED ? 'removed' : 'dropped');
+            if (roomRef.current === lkRoom) 
+              void leaveRef.current(
+                reason === DisconnectReason.PARTICIPANT_REMOVED ? 'removed' : reason === DisconnectReason.ROOM_DELETED ? 'closed' : 'dropped',
+              );
           })
           .on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBlocked(!lkRoom.canPlaybackAudio))
           .on(RoomEvent.DataReceived, (payload, participant, _kind, topic) => {
@@ -301,10 +315,13 @@ export function useVoiceRoom() {
             const heard = (chatHeardAt.current.get(participant.identity) ?? []).filter((t) => now - t < 60_000);
             // A phone sending faster than the app allows is ignored, so nobody can flood the chat.
             if (tooFastFrom(heard, now)) return;
-            const text = decodeChat(payload);
+            const { key, gone } = chatKeys(payload);
+            // Only the person who sent a message can take it back.
+            if (gone) setMessages((list) => list.filter((m) => !(m.from === participant.identity && m.key === gone)));
+            const text = gone ? null : decodeChat(payload);
             if (!text) return;
             chatHeardAt.current.set(participant.identity, [...heard, now]);
-            addMessage({ from: participant.identity, nickname: participant.name || 'Someone', text, at: now, mine: false });
+            addMessage({ from: participant.identity, nickname: participant.name || 'Someone', text, at: now, mine: false, key });
           })
           .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
             if (track.kind === Track.Kind.Audio) stopRemoteAudio(track);
@@ -376,18 +393,32 @@ export function useVoiceRoom() {
       const now = Date.now();
       chatSentAt.current = chatSentAt.current.filter((t) => now - t < 60_000);
       if (tooFast(chatSentAt.current, now)) return 'tooFast';
+      const key = `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       try {
-        await current.localParticipant.publishData(encodeChat(text), { reliable: true, topic: CHAT_TOPIC });
+        await current.localParticipant.publishData(encodeChat(text, key), { reliable: true, topic: CHAT_TOPIC });
       } catch {
         return 'failed';
       }
       chatSentAt.current.push(now);
       const me = current.localParticipant;
-      addMessage({ from: me.identity, nickname: me.name || 'You', text, at: now, mine: true });
+      addMessage({ from: me.identity, nickname: me.name || 'You', text, at: now, mine: true, key });
       return 'sent';
     },
     [addMessage],
   );
+
+  // Takes your own message out of the chat on every phone here. People may have read it already.
+  const takeBack = useCallback(async (key: string): Promise<boolean> => {
+    const current = roomRef.current;
+    if (!current) return false;
+    try {
+      await current.localParticipant.publishData(encodeTakeBack(key), { reliable: true, topic: CHAT_TOPIC });
+    } catch {
+      return false;
+    }
+    setMessages((list) => list.filter((m) => !(m.mine && m.key === key)));
+    return true;
+  }, []);
 
   // Sends a small message on a topic to everyone in the room, or only to some people.
   const publishData = useCallback(async (topic: string, payload: Uint8Array<ArrayBuffer>, to?: string[]) => {
@@ -516,6 +547,7 @@ export function useVoiceRoom() {
     messages,
     removedReason,
     sendChat,
+    takeBack,
     publishData,
     onData,
     unblockAudio,

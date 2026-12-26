@@ -5,6 +5,7 @@ import { ShowSome } from '../../components/ShowSome';
 import { DoorLayout } from '../../components/DoorLayout';
 import { FilterChip } from '../../components/FilterChip';
 import { RoomRulesSheet } from '../../components/RoomRulesSheet';
+import { QuietNight } from '../../components/QuietNight';
 import { RoomRow } from '../../components/RoomRow';
 import { Text } from '../../components/Text';
 import { listOpenRooms, type Mood, type OpenRoom, type RoomRequest } from '../../rooms/api';
@@ -13,11 +14,11 @@ import { radius, size, space, useColors } from '../../theme';
 
 const MOODS: Mood[] = ['chat', 'laugh', 'advice'];
 
-type Props = { nickname: string; onBack: () => void; onEnter: (request: RoomRequest) => void; onStart: () => void };
+type Props = { me: { id: string; nickname: string }; onBack: () => void; onEnter: (request: RoomRequest) => void; onStart: () => void };
 
 // Talk: meet new people on voice (Sammy's talk-page spec, 2026-10-11). Mood chips with Any by default
-// filter the open rooms and set what Find a room looks for; Create a room is the secondary way in.
-export function TalkDoorScreen({ nickname, onBack, onEnter, onStart }: Props) {
+// filter the open rooms and set what Find a room looks for; Name your own room is the secondary way in.
+export function TalkDoorScreen({ me, onBack, onEnter, onStart }: Props) {
   const colors = useColors();
   const [mood, setMood] = useState<Mood | null>(null);
   const [rooms, setRooms] = useState<OpenRoom[] | null>(null);
@@ -68,7 +69,7 @@ export function TalkDoorScreen({ nickname, onBack, onEnter, onStart }: Props) {
             </Text>
           ) : null}
           <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: space[1] }}>
-            <Text variant="meta" color="textMeta">{`Joining as ${nickname} · mic off ·`}</Text>
+            <Text variant="meta" color="textMeta">{`Joining as ${me.nickname} · mic off ·`}</Text>
             <Pressable accessibilityRole="button" onPress={() => setRulesOpen(true)} hitSlop={space[3]} style={{ minHeight: size.minTarget, justifyContent: 'center' }}>
               <Text variant="metaStrong" style={{ textDecorationLine: 'underline' }}>
                 Room rules
@@ -126,10 +127,12 @@ export function TalkDoorScreen({ nickname, onBack, onEnter, onStart }: Props) {
         )} />
       </View>
 
+      {rooms !== null && rooms.length === 0 ? <QuietNight me={me} door="talk" onEnter={onEnter} /> : null}
+
       <View style={{ gap: space[2] }}>
-        <Button label="Create a room" variant="secondary" onPress={onStart} />
+        <Button label="Name your own room" variant="secondary" onPress={onStart} />
         <Text variant="meta" color="textMeta" center>
-          Pick a topic, invite friends
+          Pick a topic, invite friends, now or later
         </Text>
       </View>
       <RoomRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />

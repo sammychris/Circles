@@ -1,4 +1,4 @@
-import { SPEAK_SECONDS, VOTE_SECONDS, caught, phaseAt, preferRound, seatState, type ImpostorRound } from '../src/games/impostor/logic';
+import { SPEAK_SECONDS, VOTE_SECONDS, caught, phaseAt, preferRound, saveTime, seatState, setLine, spentMs, type ImpostorRound } from '../src/games/impostor/logic';
 
 const round: ImpostorRound = { roundId: 'r', number: 1, order: ['a', 'b', 'c'], startedAt: 0, gameId: 'g', startedBy: 'a' };
 const at = (s: number) => s * 1000;
@@ -67,5 +67,35 @@ describe('every phone agrees on one round', () => {
 
   it('an ended game never comes back', () => {
     expect(preferRound(null, r('gone', 2, 'z'), new Set(['gone']))).toBeNull();
+  });
+});
+
+describe('turns that end early', () => {
+  it("moves on when someone says they're done, the same on every phone", () => {
+    const now = at(8);
+    const spent = spentMs(round, 0, now);
+    const next = saveTime(round, [SPEAK_SECONDS * 1000 - spent]);
+    expect(phaseAt(next, now)).toMatchObject({ kind: 'speaking', speaker: 'b', secondsLeft: SPEAK_SECONDS });
+    expect(phaseAt(next, at(38))).toMatchObject({ kind: 'speaking', speaker: 'c' });
+    expect(phaseAt(next, at(68))).toMatchObject({ kind: 'voting', secondsLeft: VOTE_SECONDS });
+  });
+
+  it('skips someone who left before their turn, and never gives time back twice', () => {
+    const gone = saveTime(round, [0, SPEAK_SECONDS * 1000]);
+    expect(phaseAt(gone, at(30))).toMatchObject({ speaker: 'c' });
+    expect(saveTime(gone, [0, 5000])).toBe(gone);
+    expect(saveTime(saveTime(round, [4000]), [0, 0, 9000]).saved).toEqual(saveTime(saveTime(round, [0, 0, 9000]), [4000]).saved);
+  });
+
+  it('ignores times that make no sense', () => {
+    expect(saveTime(round, [Number.NaN, -5, null])).toBe(round);
+    expect(saveTime(round, [1e9]).saved?.[0]).toBe(SPEAK_SECONDS * 1000);
+  });
+
+  it('says how the set went', () => {
+    expect(setLine([true])).toBe('That was the last round');
+    expect(setLine([true, false, false])).toBe('The room found the impostor 1 time out of 3');
+    expect(setLine([false, false, false])).toContain('got away');
+    expect(setLine([true, true, true])).toContain('every time');
   });
 });

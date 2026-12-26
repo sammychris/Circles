@@ -1,7 +1,94 @@
 # Circles: what's next
 
 The to-do list for the next Claude Code session. Read it after `docs/PROGRESS.md`.
-Last updated 2026-10-11.
+Last updated 2026-12-25.
+
+---
+
+## 0000000. Waiting to go live: the admin (2026-12-25)
+
+What it is and the steps: `docs/ADMIN.md`, on the branch `claude/circles-admin`. It holds everything in 000000 and 00000 below.
+
+**Even if the admin waits, `20261101000000_before_going_live.sql` can't.** Without it, the live database refuses the server's own new tables, and logging in fails. It goes with the `npx supabase db push` of 00000 or 000000.
+
+A later migration on another branch needs a number after `20261101050000`, or `npx supabase db push` refuses it until `--include-all` is added.
+
+**Waiting for Sammy:** trying it with the sample data, the three new lines in `src/content/legal.ts` (who was in the room when a report is sent; warnings, appeals and messages to the team; what is kept after a pause or closing), and a checked crisis line.
+
+---
+
+## 000000. Waiting to go live: private messages (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` part 27, on the branch `claude/private-messages`. It sits on top of `claude/glow-and-nightly` and holds everything in 00000 below, so if Sammy wants it, **only this branch is merged**. Nothing is live until he says yes.
+
+1. **Sammy approves the privacy text first:** the private message lines in `src/content/legal.ts` (what is kept, 30 days, who can read it).
+2. Then the same steps as 00000, in the same order. `npx supabase db push` adds a sixth file, `20261025000000_private_messages.sql`. It only adds, and can run twice. The database must come before the room server and the app.
+
+**Between the room server and the app** nothing breaks: older apps don't have the button. Someone on an older app isn't shown messages until they update.
+
+**To undo:** republish the previous app update and web deployment, and deploy the previous room server. The new tables can stay.
+
+**Then check on two real phones:** a message alert with the app closed, tapping it while in a room, the keyboard over a chat, and leaving a room in the middle of one.
+
+**For the admin area:** reports now carry private messages (`docs/design/pages/moderation-console.md` › 2).
+
+---
+
+## 00000. Waiting to go live: everything from both tests, as one version (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` parts 23 to 26, on the branch `claude/glow-and-nightly`. It holds `claude/fix-the-rest`, the 11 main fixes and the danger button too, so **only this branch is merged**. Nothing is live until Sammy says yes. In this order:
+
+1. **Database:** `npx supabase db push`, always before step 3. Five new files: `20261020000000_login_tries.sql`, `20261021000000_danger_alerts.sql`, `20261022000000_sessions_and_nights.sql`, `20261023000000_impostor_turns.sql`, `20261024000000_nightly_hour.sql`. They only add, and can run twice. The nightly hour starts by itself at 9 pm in Lagos; to change it: `select public.set_nightly_hour('20:00');`
+2. **Who gets danger alerts:** the one row in 0000 below, step 2.
+3. **Room server:** `npx supabase functions deploy livekit-token --use-api`.
+4. **App, straight after:** `npx expo export --platform web` and `npx eas-cli deploy --prod`, then `npx eas-cli update --channel preview --environment development --message "Fixes from both tests"`. No new build is needed.
+
+**Trying the new app on Sammy's computer before steps 1 and 3:** it opens, and rooms work, but it talks to the real, live database: real accounts and real rooms. The lit doors and the nightly hour stay hidden and other new buttons don't work, because the live side doesn't know them yet. So do steps 1 to 3 first, try the app on the computer, then step 4.
+
+**Between steps 3 and 4** older apps keep working, except that changing a password says it didn't work: the new server asks for the present one. People in one room should have the same version, or a game can still end when its starter leaves.
+
+**To undo:** republish the previous app update and web deployment, and deploy the previous room server. The new tables can stay.
+
+**Then check on two real phones:** voice after a dropped call, a danger alert, a "someone's here" alert, the nightly hour's reminder, a booked-time reminder, Android's Back button.
+
+**Waiting for Sammy:** the game rule questions, whether to open with listeners or therapists, free or paid, and a checked crisis line.
+
+---
+
+## 0000. Waiting to go live: the danger button (2026-12-25)
+
+What it is: `docs/BUILD_NOTES.md` part 24. It sits on top of the 11 main fixes and goes live with them, in the same order (database, room server, app). Nothing is live until Sammy says yes.
+
+1. **Database:** the same `npx supabase db push` also adds `20261021000000_danger_alerts.sql`. It must come before the room server.
+2. **Who gets the alerts:** once, in Supabase › SQL Editor, with the nickname of Sammy's own account:
+   `insert into public.team_members (user_id) select id from public.profiles where lower(nickname) = lower('THE_NICKNAME') on conflict do nothing;`
+   Without this row nobody is alerted, and the danger page says so.
+3. **Room server and app:** as below. No new build is needed.
+4. **On Sammy's phone:** open the updated app, allow notifications, then Me › Danger alerts › **Send a test alert to my phone**. It should ring.
+
+**To undo:** deploy the previous room server and app. The two new tables can stay.
+
+**Open:** a checked crisis line; whether more people than Sammy get the alerts (add a row each); a second way to reach him (email or text) needs an account with a sender.
+
+---
+
+## 000. Waiting to go live: the 11 main fixes (2026-12-24)
+
+What they are: `docs/BUILD_NOTES.md` part 23. Nothing here is live until Sammy says yes. In this order:
+
+1. **Database:** `npx supabase db push` (one new file, `20261020000000_login_tries.sql`; it only adds two tables and a function). It must come before step 2, or logging in fails.
+2. **Room server:** `npx supabase functions deploy livekit-token --use-api`. Older apps keep working with it.
+3. **App:** `npx expo export --platform web` and `npx eas-cli deploy --prod` for the browser, then `npx eas-cli update --channel preview --environment development --message "Main fixes"` for phones. No new build is needed. People in one room should all have the new version, or a game can still end when its starter leaves.
+
+**To undo:** put the previous app version back (`npx eas-cli update:republish`, and the earlier web deployment), and deploy the previous room server from `main`. The new tables can stay: nothing else uses them.
+
+**Then check on two real phones:** voice in a room, Android's Back button in a room, a game when its starter leaves, and a long pop-up.
+
+**Left on purpose:**
+- The game rule questions in the test report. (The 23 smaller faults are done: part 25.)
+- Whether the Mafia narrator's mic should stay on at night.
+- `login_failures` (the old table) can be dropped once the new room server has run for a while.
+- Draughts and Chess play a random allowed move when time runs out, not a good one.
 
 ---
 
@@ -9,17 +96,17 @@ Last updated 2026-10-11.
 
 Built to CIRCLES_INTENT.md › Support and docs/support-section-spec.md. Database (`20261015000000_support_hosts.sql`) and room server are **live**; the app part reaches phones with `npx expo start` (live mode) or the usual update.
 
-**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer and a 2-minute note → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, urgent report to the team).
+**Works now:** support page with live support rooms (host name + badge, how many in), "Notify me when one starts", One-on-one list of online trusted hosts, host cards with price shown first, request → host has 10 minutes → private room for two with a timer (part 25) → "How was your session?". Become a host (form, 5 training cards, 5-question check, agreement). Me › Hosting: application status, Start a support room, Online for one-on-one, Requests (with a lock-screen alert), edit your card. Hosts: "May be in danger" on a person (help opens on their phone, alerts the team, part 24).
 
 **Sammy's steps:**
 1. **Review host applications:** Supabase › Table editor › `host_applications`. Read the row (professionals: check the licence number with the body named). Set `status` to `approved`, `needs_changes` (write `review_note`) or `rejected`, and save. Approved = a host straight away.
 2. **Existing hosts** (added by hand before) have no card yet: ask them to apply in the app (approve them quickly), so they get a card and badge.
-3. **Crisis numbers:** `src/content/helplines.ts` is still empty, so "In crisis? Get help now" and "May be in danger" open a help sheet without numbers. Send Claude checked numbers.
+3. **Crisis numbers:** `src/content/helplines.ts` is empty except 112 (from Sammy, 2026-12-25). A crisis line and a youth helpline are still missing. Send Claude checked numbers.
 4. **Payments (paid one-on-one):** needs a payment provider account (Paystack suggested for naira). Until then, paid sessions show their price but can't be booked ("Paying in the app is coming soon"). Free sessions and a professional's free first session work.
 
 5. **Messages from Help & contact** land in Supabase › Table editor › `feedback` (problems, questions, ideas). Old nicknames are in `nickname_history`.
 
-**Not built yet:** payments, payouts and refunds; scheduled support rooms ("Coming up"); the server ending a one-on-one at its time (the phones do it); phone-number checks for hosts (costs money per text).
+**Not built yet:** payments, payouts and refunds; phone-number checks for hosts (costs money per text).
 
 ---
 
@@ -30,11 +117,11 @@ Claude clicked through the whole app in Chrome at phone size (Playwright, two te
 **Built:** log in with nickname and password, email only for a forgotten password (`docs/BUILD_NOTES.md` part 22). Waiting for Sammy's 4 Supabase steps there; then Claude tests it in the browser, then the app update.
 
 **Found, not fixed yet:**
-1. **Play now and Find my room skip rooms people started** (`pickRoom` in the room server: `if (room.custom) return false`). With few users, two people end up alone in separate rooms. Proposed: fill started rooms marked Anyone too.
+1. ~~**Play now and Find my room skip rooms people started.**~~ Fixed (2026-12-25): rooms marked Anyone are filled first.
 2. **Lag:** a Ludo dice roll takes about 1.2 s to show on both phones even on fast internet. Every move goes to Supabase and back (about 270 ms each way from Sammy's computer), plus a 0.6 s dice animation. Worse on mobile data.
 3. **Joining a room takes 5 to 6 seconds.**
-4. **Log out and Delete my account do nothing in the browser:** they use `Alert.alert`, which doesn't work on web. Phones are fine.
-5. **Start a room:** "Who can join?" has nothing picked; it should start on Anyone.
+4. ~~**Log out and Delete my account do nothing in the browser.**~~ Fixed; Cancel and End this group too (2026-12-24).
+5. **Start a room:** "Who can join?" has nothing picked. The button now says so and goes there (2026-12-25).
 
 **Sammy's requests, to talk over before building:**
 - **The Table:** show every option in every room, greyed out (light grey) with a reason when it can't be used, instead of hiding it. Support rooms stay notes only (CLAUDE.md, Never list).

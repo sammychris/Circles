@@ -141,13 +141,15 @@ export const roomGlowScale = { edge: 1.4, core: 1.2 } as const;
 export const lift = { radius: 24, offset: 8, elevation: 8 } as const;
 
 // From docs/design/tokens.json › rules.
-export const rules = { maxTextScale: 1.3, roomMinPeople: 2, supportMinPeople: 3, roomDropWaitSeconds: 120 } as const;
+export const rules = { maxTextScale: 1.3, roomMinPeople: 2, supportMinPeople: 3, roomDropWaitSeconds: 120, supportFinishSeconds: 300, goodbyeSeconds: 60, endRoomSeconds: 120 } as const;
 
 export const effects = {
   liveGlow: 'rgba(84, 201, 154, 0.25)',
   emberGlow: 'rgba(244, 161, 78, 0.22)',
   roomGlow: 'rgba(244, 161, 78, 0.20)',
   roomGlowEdge: 'rgba(244, 161, 78, 0.06)',
+  // The whole lit door, a touch warmer than an unlit one.
+  doorWarmth: 'rgba(244, 161, 78, 0.05)',
   // Design direction › The table slot: 0 0 48px 8px rgba(244,161,78,0.10), for the web.
   tableGlowWeb: '0 0 48px 8px rgba(244, 161, 78, 0.10)',
 } as const;
@@ -183,6 +185,7 @@ export const ludo = { board: 280, token: 14, baseToken: 20, die: 56, pip: 10 } a
 
 // Game mode: the full game screen (docs/design/pages/game-mode.md, tokens.json › gameMode).
 export const gameMode = {
+  boardLabel: 12,
   faceStrip: 56,
   faceStripFolded: 32,
   faceAvatar: 32,
@@ -216,6 +219,13 @@ export const glowStops = Object.assign(
   ],
   { color: night.ember },
 );
+
+// Light from under a door with people inside: the lamp's glow, centred on the bottom edge and wider than
+// the card, over a thin bright sill (tokens.json › doorLight).
+export const doorLight = { spread: 1.7, strength: 1.7, sill: 2, sillOpacity: 0.7 } as const;
+
+// A private message: never the full width, so whose it is shows by side (tokens.json › bubble).
+export const bubble = { maxWidth: '82%' } as const;
 
 // The table card: lifted like a sheet, with a faint ember glow, "lit by the lamp" (design direction › The table slot).
 export const tableCard = { shadowRadius: 48, shadowOpacity: 0.1, elevation: 6 } as const;

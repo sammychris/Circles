@@ -1,4 +1,4 @@
-import { at, draughts, legalMoves, startBoard, type DraughtsGame } from '../src/games/draughts/engine';
+import { TURN_SECONDS, at, draughts, legalMoves, startBoard, type DraughtsGame } from '../src/games/draughts/engine';
 
 const fixed = () => 0.1;
 const game = (board: string, turn: 'sun' | 'sky' = 'sun'): DraughtsGame => ({
@@ -63,5 +63,47 @@ describe('draughts', () => {
     const g = draughts.setup(['a', 'b'], 'a', fixed);
     expect(draughts.leave!(g, g.teams.sky[0]).winner).toBe('sun');
     expect(startBoard()).toHaveLength(64);
+    // Two still playing: one moves over instead.
+    const three = { ...draughts.setup(['a', 'b', 'c'], 'a', fixed), teams: { sun: ['a'], sky: ['b', 'c'] } };
+    const after = draughts.leave!(three, 'a');
+    expect(after.winner).toBeNull();
+    expect(after.teams).toEqual({ sun: ['c'], sky: ['b'] });
+  });
+
+  it('plays a move for a team that takes too long, by the rules', () => {
+    const g = draughts.setup(['a', 'b'], 'a', fixed);
+    const began = g.turnAt!;
+    expect(draughts.tick!(g, began + TURN_SECONDS * 1000 - 1, [])).toBeNull();
+    const next = draughts.tick!(g, began + TURN_SECONDS * 1000, [])!;
+    expect(next.turn).toBe('sky');
+    expect(next.board).not.toBe(g.board);
+    expect(next.turnAt).toBe(began + TURN_SECONDS * 1000);
+    expect(next.last).toContain("Time's up");
+    expect(draughts.tick!({ ...g, winner: 'sun' }, began + 999_999, [])).toBeNull();
+  });
+
+  it('gives latecomers a seat on the smaller team, up to six', () => {
+    let g = draughts.setup(['a', 'b', 'c'], 'a', fixed);
+    g = draughts.join!(g, 'd')!;
+    expect([g.teams.sun.length, g.teams.sky.length]).toEqual([2, 2]);
+    expect(draughts.join!(g, 'd')).toBeNull();
+    g = draughts.join!(draughts.join!(g, 'e')!, 'f')!;
+    expect(draughts.join!(g, 'g')).toBeNull();
+    expect(draughts.join!({ ...draughts.setup(['a', 'b'], 'a', fixed), winner: 'sky' }, 'c')).toBeNull();
+  });
+});
+
+describe('the last move', () => {
+  it('is kept for the board, from where a run of jumps began', () => {
+    const cells = Array(64).fill('.');
+    cells[at(6, 1)] = 'u';
+    cells[at(5, 2)] = 'k';
+    cells[at(3, 4)] = 'k';
+    cells[at(0, 1)] = 'k';
+    const g = { ...draughts.setup(['a', 'b'], 'a', fixed), teams: { sun: ['a'], sky: ['b'] }, board: cells.join('') };
+    const one = draughts.apply(g, { from: at(6, 1), to: at(4, 3) }, 'a', 0)!;
+    expect(one.chain).toBe(at(4, 3));
+    const two = draughts.apply(one, { from: at(4, 3), to: at(2, 5) }, 'a', 0)!;
+    expect(two.lastMove).toEqual({ from: at(6, 1), to: at(2, 5) });
   });
 });

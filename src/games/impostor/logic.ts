@@ -15,7 +15,38 @@ export type ImpostorRound = {
   startedBy: string;
   // Play again: the game this one replaces. Lets every phone move on from the finished game.
   replaces?: string;
+  // Time given back, in ms, by turn: someone tapped "I'm done", or left before or during their turn.
+  saved?: number[];
 };
+
+// How long a turn lasts, in ms.
+const turnMs = (round: ImpostorRound, index: number) => Math.max(0, SPEAK_SECONDS * 1000 - (round.saved?.[index] ?? 0));
+
+// Everyone's phone keeps the most time given back for each turn, whatever order the messages come in.
+export function saveTime(round: ImpostorRound, saved: (number | null | undefined)[]): ImpostorRound {
+  const next = round.order.map((_, i) => {
+    const s = saved[i];
+    const good = typeof s === 'number' && Number.isFinite(s) ? Math.min(Math.max(0, s), SPEAK_SECONDS * 1000) : 0;
+    return Math.max(round.saved?.[i] ?? 0, good);
+  });
+  return next.some((v, i) => v !== (round.saved?.[i] ?? 0)) ? { ...round, saved: next } : round;
+}
+
+// How long the person speaking has had, in ms.
+export function spentMs(round: ImpostorRound, index: number, now: number): number {
+  let start = round.startedAt;
+  for (let i = 0; i < index; i++) start += turnMs(round, i);
+  return Math.max(0, now - start);
+}
+
+// The set's result, once this phone has seen every round.
+export function setLine(found: boolean[]): string {
+  if (found.length < ROUNDS_PER_GAME) return 'That was the last round';
+  const n = found.filter(Boolean).length;
+  if (n === 0) return 'The impostors got away with it every time';
+  if (n === found.length) return 'The room found the impostor every time';
+  return `The room found the impostor ${n} ${n === 1 ? 'time' : 'times'} out of ${found.length}`;
+}
 
 export type RoundPhase =
   | { kind: 'speaking'; index: number; speaker: string; secondsLeft: number }
@@ -23,13 +54,13 @@ export type RoundPhase =
 
 // Everyone's phone works out the same phase from the same start time, so no extra messages are needed.
 export function phaseAt(round: ImpostorRound, now: number): RoundPhase {
-  const elapsed = Math.max(0, Math.floor((now - round.startedAt) / 1000));
-  const speakingTotal = round.order.length * SPEAK_SECONDS;
-  if (elapsed < speakingTotal) {
-    const index = Math.floor(elapsed / SPEAK_SECONDS);
-    return { kind: 'speaking', index, speaker: round.order[index], secondsLeft: SPEAK_SECONDS - (elapsed % SPEAK_SECONDS) };
+  let left = Math.max(0, now - round.startedAt);
+  for (let index = 0; index < round.order.length; index++) {
+    const ms = turnMs(round, index);
+    if (left < ms) return { kind: 'speaking', index, speaker: round.order[index], secondsLeft: Math.ceil((ms - left) / 1000) };
+    left -= ms;
   }
-  return { kind: 'voting', secondsLeft: Math.max(0, VOTE_SECONDS - (elapsed - speakingTotal)) };
+  return { kind: 'voting', secondsLeft: Math.max(0, VOTE_SECONDS - Math.floor(left / 1000)) };
 }
 
 export type SeatState = 'done' | 'talking' | 'next' | 'waiting';

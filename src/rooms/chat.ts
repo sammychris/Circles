@@ -9,7 +9,7 @@ export const CHAT_WINDOW_MS = 10_000;
 // Only the latest messages are kept on screen.
 export const CHAT_KEEP = 200;
 
-export type ChatMessage = { id: string; from: string; nickname: string; text: string; at: number; mine: boolean };
+export type ChatMessage = { id: string; from: string; nickname: string; text: string; at: number; mine: boolean; key?: string };
 
 // Trims, removes invisible control characters and limits the length. Empty means "don't send".
 // At most this many line breaks in one message, so nobody can fill the whole chat with one.
@@ -19,16 +19,17 @@ export const CHAT_MAX_LINES = 4;
 const INVISIBLE = /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 
 // Trims, removes invisible characters and limits the length. Empty means "don't send".
-export function cleanChat(text: string): string {
+// Private messages use the same rules with more room (src/lib/privateChat.ts).
+export function cleanChat(text: string, max = CHAT_MAX, maxLines = CHAT_MAX_LINES): string {
   let lines = 0;
   const clean = text
     .replace(INVISIBLE, '')
     .replace(/\r\n?/g, '\n')
     .replace(/\n{2,}/g, '\n\n')
-    .replace(/\n/g, () => (++lines < CHAT_MAX_LINES ? '\n' : ' '))
+    .replace(/\n/g, () => (++lines < maxLines ? '\n' : ' '))
     .trim();
   // Counted in characters, not code units, so an emoji is never cut in half.
-  return Array.from(clean).slice(0, CHAT_MAX).join('').trim();
+  return Array.from(clean).slice(0, max).join('').trim();
 }
 
 // Our own UTF-8 encoding, so chat doesn't depend on TextEncoder/TextDecoder being on every phone.
@@ -71,8 +72,29 @@ export function utf8Decode(bytes: Uint8Array): string {
   return out;
 }
 
-export function encodeChat(text: string): Uint8Array<ArrayBuffer> {
-  return utf8Encode(JSON.stringify({ text }));
+// key: names this message, so the person who sent it can take it back.
+export function encodeChat(text: string, key?: string): Uint8Array<ArrayBuffer> {
+  return utf8Encode(JSON.stringify(key ? { text, key } : { text }));
+}
+
+export function encodeTakeBack(key: string): Uint8Array<ArrayBuffer> {
+  return utf8Encode(JSON.stringify({ gone: key }));
+}
+
+// The names in a chat packet: the message's own, or the one being taken back.
+export function chatKeys(payload: Uint8Array): { key?: string; gone?: string } {
+  try {
+    const p = JSON.parse(utf8Decode(payload)) as { key?: unknown; gone?: unknown };
+    const ok = (v: unknown) => (typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v) ? v : undefined);
+    return { key: ok(p.key), gone: ok(p.gone) };
+  } catch {
+    return {};
+  }
+}
+
+// Ten or more digits in a row, whatever is typed between them: most likely someone's phone number.
+export function looksLikePhone(text: string): boolean {
+  return /(?:\d[\s().+-]*){10,}/.test(text.normalize('NFKC'));
 }
 
 // Anything that isn't a proper chat message is ignored.

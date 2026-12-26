@@ -10,12 +10,15 @@ import { useReduceMotion } from '../../lib/useReduceMotion';
 import { border, gameMode, ludo, motion, radius, size, space, teamColors, useColors } from '../../theme';
 import { GameStage } from '../mode/GameMode';
 import { useTurnCue, useWinCue } from '../mode/motion';
+import { useTurnClock } from '../mode/useTurnClock';
 import { GameOver } from '../shared/GameOver';
+import { WatchingTeams } from '../shared/WatchingTeams';
 import { scoreLine, setWinnerLine } from '../score';
 import {
   BASE,
   FINISH,
   HOME_COLUMN,
+  MAX_PLAYERS,
   SAFE_SQUARES,
   START,
   TEAM_NAME,
@@ -27,6 +30,7 @@ import {
   type LudoState,
   type Team,
 } from './engine';
+import { TURN_SECONDS } from './sync';
 
 const TEAM_ICON = { sun: Sun, sky: Cloud } as const;
 // Pip positions on a 3 × 3 grid for each face.
@@ -70,7 +74,7 @@ function Die({ value, rolling, pulse }: { value: number | null; rolling: boolean
   return (
     <Animated.View
       accessible
-      accessibilityLabel={rolling ? 'Rolling the dice' : value ? `Dice shows ${value}` : 'Dice not rolled yet'}
+      accessibilityLabel={rolling ? 'Rolling the dice' : value ? `The last roll was ${value}` : 'Dice not rolled yet'}
       accessibilityLiveRegion="polite"
       style={{
         width: gameMode.die,
@@ -323,6 +327,10 @@ type Props = {
   onBackToTalking: () => void;
   // Mix the teams again: the score starts over.
   onFresh?: () => void;
+  // Watching: take a seat on the smaller team.
+  onJoin: () => void;
+  // When this turn began, on this phone's clock.
+  turnSince: number;
 };
 
 // Ludo in game mode: the board fills the board area, the dice and what to do sit under it.
@@ -339,7 +347,10 @@ export function LudoTable({
   onPlayAgain,
   onBackToTalking,
   onFresh,
+  onJoin,
+  turnSince,
 }: Props) {
+  const turnClock = useTurnClock(turnSince, TURN_SECONDS);
   const score = state.set;
   const myTeam = teamOf(state, me);
   const myTurn = myTeam === state.turn && !state.winner;
@@ -351,18 +362,19 @@ export function LudoTable({
 
   // Someone else on the table rolled: everyone hears the rattle and sees a short tumble.
   const [othersRoll, setOthersRoll] = useState(false);
-  const lastDice = useRef(state.dice);
+  const rolledAt = state.rolled?.seq ?? 0;
+  const lastRoll = useRef(rolledAt);
   useEffect(() => {
-    const before = lastDice.current;
-    lastDice.current = state.dice;
-    if (state.dice === null || before !== null || rollingSince !== null) return;
+    const before = lastRoll.current;
+    lastRoll.current = rolledAt;
+    if (rolledAt === 0 || before === rolledAt || rollingSince !== null) return;
     playSound('dice');
     setOthersRoll(true);
     const t = setTimeout(() => setOthersRoll(false), gameMode.diceMinMs);
     return () => clearTimeout(t);
-    // Only when the dice changes.
+    // Only when the dice is rolled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.dice]);
+  }, [rolledAt]);
 
   // The roll arrived: the dice settles, after at least 600 ms of tumbling.
   const seq = useRef(state.seq);
@@ -376,8 +388,7 @@ export function LudoTable({
   }, [state.seq, rollingSince, onRolled]);
 
   let instruction: string;
-  if (!myTeam) instruction = "You're watching this game. You can still talk.";
-  else if (!myTurn) instruction = 'Talk it over with your team while you wait.';
+  if (!myTurn) instruction = 'Talk it over with your team while you wait.';
   else if (rollingSince !== null) instruction = 'Rolling…';
   else if (state.dice === null) instruction = 'Talk it over, then anyone on your team can roll.';
   else if (canBringOut) instruction = 'Bring out a token, or tap one on the board.';
@@ -407,7 +418,7 @@ export function LudoTable({
       kind="ludo"
       gameKey={state.id}
       score={score ? scoreLine(score, (k) => (k === 'sun' ? 'Sun' : 'Sky')) : null}
-      turn={{ text: turnText, Icon: state.winner ? undefined : TurnIcon, iconColor: teamColors[state.turn].fg, mine: myTurn }}
+      turn={{ text: turnText, clock: state.winner ? undefined : turnClock, Icon: state.winner ? undefined : TurnIcon, iconColor: teamColors[state.turn].fg, mine: myTurn }}
       faces={(id) => ({ team: teamOf(state, id) })}
       won={!!state.winner}
       board={({ size: side }) => <Board state={state} side={side} myTurn={myTurn && !busy} onMove={onMove} />}
@@ -424,16 +435,19 @@ export function LudoTable({
         ) : (
           <View style={{ gap: space[2] }}>
             <View style={{ flexDirection: 'row', gap: space[4], alignItems: 'center' }}>
-              <Die value={state.dice} rolling={rollingSince !== null || othersRoll} pulse={myTurn && state.dice === null} />
+              <Die value={state.dice ?? state.rolled?.value ?? null} rolling={rollingSince !== null || othersRoll} pulse={myTurn && state.dice === null} />
               <View style={{ flex: 1, gap: space[1] }}>
                 <Text variant="bodyStrong" numberOfLines={2}>
                   {state.last}
                 </Text>
-                <Text variant="meta" color="textSoft" numberOfLines={2}>
-                  {instruction}
-                </Text>
+                {myTeam ? (
+                  <Text variant="meta" color="textSoft" numberOfLines={2}>
+                    {instruction}
+                  </Text>
+                ) : null}
               </View>
             </View>
+            {myTeam ? null : <WatchingTeams full={state.teams.sun.length + state.teams.sky.length >= MAX_PLAYERS} onJoin={onJoin} />}
             {action ? <TableAction label={action.label} disabled={busy} onPress={action.onPress} /> : null}
           </View>
         )

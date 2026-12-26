@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 import { Hash } from 'lucide-react-native';
 import type { OpenRoom } from '../rooms/api';
+import { useHere } from '../rooms/here';
 import { MOOD_STYLE } from '../rooms/moods';
 import { levelLabel } from '../rooms/learn';
 import { topicLabel } from '../rooms/start';
@@ -14,7 +15,7 @@ export function RoomRow({
   room,
   onJoin,
   reason,
-  action = 'Join',
+  action: join = 'Join',
   disabled = false,
 }: {
   room: OpenRoom;
@@ -27,9 +28,12 @@ export function RoomRow({
   const topic = topicLabel(room.topic) ?? levelLabel(room.level);
   // Rooms people started show their topic; the others show their mood.
   const mood = topic || !room.mood ? { Icon: Hash, fg: colors.textSoft, bg: colors.raised } : MOOD_STYLE[room.mood];
-  const full = room.here >= room.capacity;
+  // The room you're in (minimised): the way back into it, not a second seat.
+  const inIt = useHere() === room.id;
+  const action = inIt ? 'Open' : join;
+  const full = !inIt && room.here >= room.capacity;
   const seats = `${room.here} of ${room.capacity} seats`;
-  const meta = reason ?? (topic ? `${topic}, ${seats}` : seats);
+  const meta = inIt ? "You're in this room" : reason ?? (topic ? `${topic}, ${seats}` : seats);
   return (
     // The whole row is one button for screen readers ("…, 4 of 6 seats. Join"), so Join is reachable.
     <Pressable

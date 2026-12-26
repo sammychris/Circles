@@ -108,10 +108,10 @@ describe('removed from a room', () => {
 });
 
 describe('rooms people start', () => {
-  it('are never filled by matching, only found in the list or by link', () => {
+  it('open to anyone are filled by matching once someone is in them, so nobody waits alone in one', () => {
     const rooms = [room('mine', ['a', 'b'], { custom: true }), room('plain', ['c'])];
-    expect(pickRoom(rooms, { ...base, door: 'talk', mood: null })?.id).toBe('plain');
-    expect(pickRoom([rooms[0]], { ...base, door: 'talk', mood: null })).toBeNull();
+    expect(pickRoom(rooms, { ...base, door: 'talk', mood: null })?.id).toBe('mine');
+    expect(pickRoom([room('mine', [], { custom: true })], { ...base, door: 'talk', mood: null })).toBeNull();
   });
 
   it('take plain titles only', () => {

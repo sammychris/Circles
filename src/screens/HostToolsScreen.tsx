@@ -8,6 +8,8 @@ import { ShowSome } from '../components/ShowSome';
 import { Text } from '../components/Text';
 import { TextField } from '../components/TextField';
 import { Toast } from '../components/Toast';
+import { BookedTimes, MyTimes } from '../components/support/HostTimes';
+import { OpenSessionCard, useOpenSession } from '../components/support/OpenSession';
 import type { RoomRequest } from '../rooms/api';
 import {
   BADGE,
@@ -31,8 +33,9 @@ const MAX_PRICE = 200000;
 
 // Me › Hosting: where an application is, and for hosts: start a support room, go online for one-on-one,
 // answer requests, and edit the card people see.
-export function HostToolsScreen({ onBack, onEnter, onApply }: { onBack: () => void; onEnter: (r: RoomRequest) => void; onApply: () => void }) {
+export function HostToolsScreen({ me, onBack, onEnter, onApply }: { me: { id: string }; onBack: () => void; onEnter: (r: RoomRequest) => void; onApply: () => void }) {
   const colors = useColors();
+  const { session } = useOpenSession();
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [failed, setFailed] = useState(false);
   const [requests, setRequests] = useState<HostRequest[]>([]);
@@ -157,6 +160,7 @@ export function HostToolsScreen({ onBack, onEnter, onApply }: { onBack: () => vo
 
   return (
     <DoorLayout title="Hosting" line={profile ? BADGE[profile.kind] : undefined} onBack={onBack} backLabel="Back to Me" footer={footer}>
+      <OpenSessionCard session={session} onEnter={onEnter} />
       <View style={{ gap: space[2] }}>
         <Button label="Start a support room" variant="primary" onPress={() => onEnter({ kind: 'match', door: 'support', mood: null })} />
         <Text variant="meta" color="textMeta" center>
@@ -172,7 +176,7 @@ export function HostToolsScreen({ onBack, onEnter, onApply }: { onBack: () => vo
           <Text variant="body" color="textSoft">
             {pro
               ? 'One-on-one opens once your licence is checked.'
-              : `Opens after ${UNLOCK_AFTER} support rooms. ${toUnlock} to go.`}
+              : `Opens after ${UNLOCK_AFTER} support rooms that really started. ${toUnlock} to go.`}
           </Text>
         ) : (
           <>
@@ -181,16 +185,16 @@ export function HostToolsScreen({ onBack, onEnter, onApply }: { onBack: () => vo
               line="You're listed for the next 4 hours, or until you switch it off."
               value={!!profile?.online}
               onChange={(on) =>
-                void setOnline(on)
+                // Going online means offering it, so one switch does both.
+                void (on && profile && !profile.offers
+                  ? updateHostProfile({ ...profile, offers: true }).then(() => setForm((f) => f && { ...f, offers: true }))
+                  : Promise.resolve()
+                )
+                  .then(() => setOnline(on))
                   .then(load)
                   .catch(() => setToast("That didn't work. Check that you're online."))
               }
             />
-            {!form?.offers ? (
-              <Text variant="meta" color="textMeta">
-                Turn on "Offer one-on-one" below to be listed.
-              </Text>
-            ) : null}
             <Text variant="bodyStrong">Requests</Text>
             {requests.length === 0 ? (
               <Text variant="body" color="textSoft">
@@ -219,6 +223,9 @@ export function HostToolsScreen({ onBack, onEnter, onApply }: { onBack: () => vo
           </>
         )}
       </View>
+
+      <BookedTimes me={me} onEnter={onEnter} onNote={setToast} />
+      <MyTimes canSession={status.trusted && !!profile?.offers} onNote={setToast} />
 
       {form ? (
         <View style={{ gap: space[3] }}>
