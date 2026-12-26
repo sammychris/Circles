@@ -1,6 +1,6 @@
 # Page and behaviour contract
 
-Screen numbers below match Gallery.html. Each transition initiated by a tap must fire once. Preserve scroll and filters when returning. Keep Back, Close, Leave and Minimise distinct. Navigation never silently matches or creates a room.
+Apply [the merged behaviour notes](00-MERGED-BASELINE.md) to each flow, especially support confidentiality, private writing, game mode and the nightly hour. Screen numbers below match Gallery.html. Each transition initiated by a tap must fire once. Preserve scroll and filters when returning. Keep Back, Close, Leave and Minimise distinct. Navigation never silently matches or creates a room.
 
 ## Arrival and navigation • 38, 01, 40
 

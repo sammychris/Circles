@@ -29,6 +29,10 @@ These are future app checks. The HTML is a design reference. It does not validat
 
 From an appropriately configured checkout use the project's package scripts for typecheck and Jest in-band, then its configured lint workflow. Review __tests__/designRules.test.ts, tabs, matching, start, schedule, scheduleServer, seats, when, phase, links, chat, support, table, gameMode and game suites. Add tests for changed behaviour. Keep server and migration tests isolated from live infrastructure. Follow the repository's approved dependency setup. Report passed, failed and skipped checks separately.
 
-## Handoff evidence
+## Merged regression requirements
+
+See [merged walkthroughs](00-MERGED-BASELINE.md) and [test run](05-CHECKS.md). Recheck private chat eligibility, quiet-night reminders, game handover, admin permissions, danger reporting and paused-account appeals. Test release-only actions against controlled test accounts.
+
+## Original handoff evidence
 
 The standalone prototype was exercised at 390 and 320 px, including tab changes, hosting, private listening, voting, reunion, chat and mini-bar restoration. Additional large-text and keyboard smoke checks were performed. These were headless browser checks with samples. Real devices, multiplayer, real alerts, payments and safety-service behaviour were not exercised. The original source checkout passed a no-emit type check using a Node worker with extra stack space after ordinary TypeScript exceeded its stack. Expo lint could not run without ESLint and config. No package setup was committed.

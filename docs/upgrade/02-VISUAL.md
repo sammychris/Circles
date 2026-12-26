@@ -1,5 +1,7 @@
 # Visual implementation guide
 
+The merged theme adds steady door lighting, a private message bubble cap of 82% and a board label size of 12. Reuse the existing doorLight and bubble values. Keep private chat visually distinct from the wider public chat. See [merged notes](00-MERGED-BASELINE.md).
+
 ## Two references, one deliberate translation
 
 The exact web source is Circles-Together.html. See measured-web.json for computed styles and first-example bounds at 390 × 844 CSS pixels. These are observed values, not platform-independent pixels. The measure for a selector describes its first visible instance. The active navigation label and selected filter are the first such instances. The source CSS resolves variants. Gallery screenshots include sample data and the demo strip. Ignore the strip, outer device shadow, scenario rail and desktop tagline when coding the app.

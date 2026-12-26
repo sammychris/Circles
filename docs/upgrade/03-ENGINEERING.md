@@ -1,4 +1,6 @@
-# Integration map • baseline 83d292e
+# Integration map • original design baseline 83d292e
+
+Use [the merged baseline](00-MERGED-BASELINE.md) for changes through merge 635dafe. The older paths below remain a starting map.
 
 ## What exists
 
